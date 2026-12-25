@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""D-281 v7.1 taslak: Actions artifact provenance dogrulayici (stdlib-only).
+Artifact yalniz zip verisi olarak okunur. reviewed_sha kaynak verify run.head_sha'ya baglidir; kapanis commit'i head'i ilerletebilir."""
+import hashlib, io, json, os, re, subprocess, sys, zipfile
+
+RUN_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+VERDICT_RE = re.compile(r"^\s*(?:\*\*)?Y[UÜ]KSEK\s*:?\s*(\d+)\s+ORTA\s*:?\s*(\d+)\s+D[UÜ]S[UÜ]K\s*:?\s*(\d+)(?:\*\*)?\s*$", re.I | re.M)
+MAX_ARTIFACT = 2 * 1024 * 1024
+MAX_REPORT = 256 * 1024
+MAX_MEMBER = 512 * 1024
+REVIEW_WORKFLOW = ".github/workflows/review.yml"
+VERIFY_WORKFLOW = ".github/workflows/verify.yml"
+
+
+def verify_source_result_error(src, jobs_payload):
+    """Korunan PR'in ilk gate'i review kaydi yokken kirmizi olabilir; bu yuzden run conclusion success sarti degil job olcusu kullanilir."""
+    if src.get("status") != "completed": return "kaynak verify run completed degil"
+    jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+    if not isinstance(jobs, list): return "kaynak verify jobs listesi yok"
+    if jobs_payload.get("total_count", len(jobs)) != len(jobs): return "kaynak verify jobs sayfasi eksik"
+    by = {}
+    for job in jobs:
+        if not isinstance(job, dict) or not isinstance(job.get("name"), str): return "kaynak verify job satiri gecersiz"
+        if job.get("status") != "completed" or job.get("conclusion") in (None, "cancelled", "timed_out", "action_required"):
+            return "kaynak verify job tamamlanmamis/iptal: " + job.get("name", "?")
+        by.setdefault(job["name"], []).append(job)
+    for name in ("ubuntu", "windows", "gate"):
+        if len(by.get(name) or []) != 1: return "kaynak verify job eksik/tekrarli: " + name
+    if any((by[name][0].get("conclusion") != "success") for name in ("ubuntu", "windows")): return "ubuntu/windows job success degil"
+    if by["gate"][0].get("conclusion") not in ("success", "failure"): return "gate job success/failure disinda"
+    extra = [j for j in jobs if j.get("name") not in ("ubuntu", "windows", "gate") and j.get("conclusion") not in ("success", "neutral", "skipped")]
+    if extra: return "bilinmeyen verify job success degil: " + str(extra[0].get("name"))
+    return None
+
+
+def gh_json(path):
+    p = subprocess.run(["gh", "api", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    if p.returncode != 0: raise OSError("gh api %s rc=%d" % (path, p.returncode))
+    return json.loads(p.stdout.decode("utf-8", "replace"))
+
+
+def gh_bytes(path):
+    p = subprocess.run(["gh", "api", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    if p.returncode != 0: raise OSError("gh api %s rc=%d" % (path, p.returncode))
+    return p.stdout
+
+
+def err(errors, code, detail): errors.append((code, detail))
+
+
+def verdicts(body):
+    m = VERDICT_RE.findall((body or b"").decode("utf-8", "replace"))
+    return None if len(m) != 1 else tuple(int(x) for x in m[0])
+
+
+def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes):
+    """Hata listesi dondurur; bos liste = gecerli. Ag/zip hatasi fail-closed."""
+    errors = []
+    try:
+        if not isinstance(record, dict): raise ValueError("review record not object")
+        prov = record.get("provenance")
+        if not isinstance(prov, dict): raise ValueError("provenance yok")
+        m = RUN_RE.match(prov.get("run_url") or "") if isinstance(prov.get("run_url"), str) else None
+        if not m or m.group(1) != repo:
+            err(errors, "run_url", "run_url bu repo biciminde degil"); raise ValueError("run_url")
+        run_id = int(m.group(2))
+        artifact_id, digest, source_run_id = prov.get("artifact_id"), prov.get("artifact_digest"), prov.get("source_run_id")
+        if type(artifact_id) is not int or artifact_id <= 0: err(errors, "artifact_id", "pozitif int degil")
+        if not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest): err(errors, "artifact_digest", "sha256:<64hex> degil")
+        if type(source_run_id) is not int or source_run_id <= 0: err(errors, "source_run_id", "pozitif int degil")
+        if errors: raise ValueError("schema")
+
+        run = fetch_json("repos/%s/actions/runs/%d" % (repo, run_id))
+        if run.get("event") != "workflow_run": err(errors, "run_event", "review run workflow_run degil: %r" % run.get("event"))
+        if str(run.get("path", "")).split("@")[0] != REVIEW_WORKFLOW: err(errors, "run_path", "review workflow path degil")
+        if run.get("status") != "completed" or run.get("conclusion") != "success": err(errors, "run_result", "review run completed+success degil")
+        jobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, run_id)).get("jobs", [])
+        if not any(j.get("name") == "review" and j.get("conclusion") == "success" for j in jobs): err(errors, "review_job", "review job success degil")
+
+        expected_name = "%s-review-%s" % (decision, reviewed_sha)
+        art = fetch_json("repos/%s/actions/artifacts/%d" % (repo, artifact_id))
+        wr = art.get("workflow_run") or {}
+        if wr.get("id") != run_id: err(errors, "artifact_run", "artifact baska run'a ait")
+        if art.get("expired") is not False: err(errors, "artifact_expired", "artifact expired ya da alan yok")
+        if art.get("digest") != digest: err(errors, "artifact_digest_api", "record digest ile API digest farkli")
+        if type(art.get("size_in_bytes")) is not int or not 0 < art.get("size_in_bytes", 0) <= MAX_ARTIFACT: err(errors, "artifact_size", "artifact boyutu sinir disi")
+        if art.get("name") != expected_name: err(errors, "artifact_name", "artifact adi karar+SHA+run bagli degil")
+        listing = fetch_json("repos/%s/actions/artifacts?per_page=100&name=%s" % (repo, expected_name))
+        arts = listing.get("artifacts") or []
+        if listing.get("total_count", len(arts)) != len(arts): err(errors, "artifact_page", "artifact ad sorgusu sayfali/eksik; fail-closed")
+        same = sorted([a for a in arts if isinstance(a, dict) and a.get("name") == expected_name and a.get("expired") is False], key=lambda x: int(x.get("id") or 0))
+        trusted = []
+        for cand in same:
+            crun_id = (cand.get("workflow_run") or {}).get("id")
+            if type(crun_id) is not int: continue
+            try: crun = fetch_json("repos/%s/actions/runs/%d" % (repo, crun_id))
+            except (OSError, ValueError, TypeError): continue
+            if crun.get("event") == "workflow_run" and str(crun.get("path", "")).split("@")[0] == REVIEW_WORKFLOW \
+                    and crun.get("status") == "completed" and crun.get("conclusion") == "success":
+                trusted.append(cand)
+        if not trusted or trusted[0].get("id") != artifact_id:
+            err(errors, "artifact_trusted_first", "kayit ilk guvenilir review-workflow artifact'i degil; guvenilmeyen ayni-ad artifact yok sayilir")
+
+        zdata = fetch_bytes("repos/%s/actions/artifacts/%d/zip" % (repo, artifact_id))
+        if len(zdata) > MAX_ARTIFACT: err(errors, "zip_size", "indirilen zip sinir ustu"); raise ValueError("zip_size")
+        if hashlib.sha256(zdata).hexdigest() != digest.split(":", 1)[1]: err(errors, "zip_digest", "indirilen zip digest ile API digest farkli")
+        try: zf = zipfile.ZipFile(io.BytesIO(zdata))
+        except zipfile.BadZipFile: err(errors, "zip_format", "artifact zip degil"); raise ValueError("zip")
+        names = sorted(zf.namelist())
+        if names != ["provenance.json", "review.md"]: err(errors, "zip_entries", "zip entries %r" % names)
+        for name in names:
+            info = zf.getinfo(name)
+            if name.startswith("/") or ".." in name.split("/") or info.file_size > MAX_MEMBER: err(errors, "zip_member", "guvenli/boyutlu uye degil")
+        if errors: raise ValueError("zip")
+        body = zf.read("review.md")
+        if len(body) > MAX_REPORT: err(errors, "report_size", "rapor sinir ustu")
+        if body != report: err(errors, "report_bytes", "committed rapor artifact baytlariyla ayni degil")
+        if hashlib.sha256(body).hexdigest() != record.get("report_sha256"): err(errors, "report_hash", "report_sha256 artifact raporuyla uyusmuyor")
+        vv = verdicts(body)
+        if vv is None: err(errors, "artifact_verdict", "artifact raporunda tek verdict satiri yok")
+        elif vv != (record.get("yuksek"), record.get("orta"), record.get("dusuk")):
+            err(errors, "artifact_verdict_record", "artifact verdict ile review json yuksek/orta/dusuk farkli")
+        try: inside = json.loads(zf.read("provenance.json").decode("utf-8"))
+        except (ValueError, UnicodeDecodeError): inside = {}
+        kanit = inside.get("kanit") if isinstance(inside, dict) else None
+        if not isinstance(kanit, list) or len(kanit) < 3 or b"RUNNER_KANIT_DETERMINISTIK" not in body:
+            err(errors, "runner_kanit", "deterministik runner kanit bolumu ya da en az 3 kanit yok")
+        else:
+            for row in kanit:
+                cmd = row.get("komut") if isinstance(row, dict) else None
+                if not isinstance(cmd, str) or cmd.encode("utf-8") not in body or type(row.get("exit")) is not int:
+                    err(errors, "runner_kanit_komut", "kanit komutu raporda aynen yok ya da exit int degil"); break
+        want = {"schema": 5, "decision": decision, "reviewed_sha": reviewed_sha, "head_branch": head_branch,
+                "run_id": run_id, "source_run_id": source_run_id, "artifact_name": expected_name}
+        for key, val in want.items():
+            if inside.get(key) != val: err(errors, "provenance_" + key, "%s %r != %r" % (key, inside.get(key), val))
+        for key in ("builder", "builder_model", "reviewer_model"):
+            val = inside.get(key)
+            if not isinstance(val, str) or not 0 < len(val) <= 120 or any(ord(c) < 32 or ord(c) == 127 for c in val):
+                err(errors, "provenance_" + key, "kimlik alani yok/gecersiz")
+            elif record.get(key) != val:
+                err(errors, "provenance_" + key + "_record", "review json ile provenance kimligi farkli")
+            else:
+                rows = re.findall(r"^\s*" + key + r"\s*:\s*(.+?)\s*$", body.decode("utf-8", "replace"), re.I | re.M) if key.endswith("model") else [val]
+                if key.endswith("model") and rows != [val]: err(errors, "provenance_" + key + "_report", "rapordaki deterministic model satiri provenance ile farkli")
+        for key in ("base_sha", "base_ref", "pr_number", "substantive_sha256", "context_policy", "merge_base", "parts", "gate_contract_sha256", "cross_manifest_sha256", "verifier_template_facts"):
+            if key not in inside: err(errors, "provenance_" + key, "alan yok")
+        if not isinstance(inside.get("base_sha"), str) or not SHA_RE.fullmatch(inside.get("base_sha", "")): err(errors, "provenance_base_sha", "base_sha 40 hex degil")
+        if not isinstance(inside.get("substantive_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", inside.get("substantive_sha256", "")): err(errors, "provenance_substantive", "substantive_sha256 64 hex degil")
+        for key in ("gate_contract_sha256", "cross_manifest_sha256"):
+            if not isinstance(inside.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", inside.get(key, "")): err(errors, "provenance_" + key, "64 hex degil")
+        vfact = inside.get("verifier_template_facts")
+        if not isinstance(vfact, list): err(errors, "provenance_verifier_facts", "liste degil")
+        else:
+            for row in vfact:
+                if not isinstance(row, dict) or not isinstance(row.get("path"), str) or row.get("byte_equal") not in (True, False) or row.get("gate_compatible") not in (True, False):
+                    err(errors, "provenance_verifier_facts", "satir gecersiz"); break
+                if row.get("gate_compatible") is not True:
+                    err(errors, "verifier_gate_incompatible", "verifier ci_gate olcutunde -DryRun/-BaseRef desteklemiyor"); break
+        cpol = inside.get("context_policy")
+        modes = ("diff_u60_import40_signature160", "diff_u20_import40_signature160", "append_only_diff_u20", "kapanis_yolu")
+        covered = []
+        if not isinstance(cpol, list): err(errors, "context_policy", "liste degil")
+        else:
+            for row in cpol:
+                if not isinstance(row, dict) or row.get("truncated") is not False or row.get("full_content") is not False or row.get("mode") not in modes:
+                    err(errors, "context_policy_row", "baglam politikasi acik/durust degil"); break
+        parts = inside.get("parts")
+        if not isinstance(parts, list) or not parts: err(errors, "parts", "parca listesi bos/degil")
+        else:
+            sums = [0, 0, 0]
+            for part in parts:
+                ps = part.get("paths") if isinstance(part, dict) else None
+                if not isinstance(ps, list) or not ps or not all(isinstance(x, str) for x in ps): err(errors, "part_paths", "parca yol listesi gecersiz"); break
+                covered += ps
+                for i, key in enumerate(("yuksek", "orta", "dusuk")):
+                    if type(part.get(key)) is not int or part.get(key) < 0: err(errors, "part_verdict", "parca hukumleri int degil"); break
+                    sums[i] += part.get(key)
+            if body.count(b"## PARCA ") != len(parts): err(errors, "part_report_count", "rapordaki parca sayisi provenance ile farkli")
+            if vv and tuple(sums) != vv: err(errors, "part_verdict_sum", "parca hukum toplamlari tek verdict ile farkli")
+        mb = inside.get("merge_base") if isinstance(inside, dict) else None
+        if not isinstance(mb, str) or not SHA_RE.fullmatch(mb): err(errors, "provenance_merge_base", "merge_base 40 hex degil")
+        elif covered and not errors:
+            cmpres = fetch_json("repos/%s/compare/%s...%s" % (repo, mb, reviewed_sha))
+            cfs = cmpres.get("files") or []
+            if len(cfs) >= 300: err(errors, "compare_files", "compare dosya listesi eksik olabilir")
+            expected = []
+            for f in cfs:
+                if isinstance(f, dict) and isinstance(f.get("filename"), str):
+                    expected.append(f["filename"])
+                    if isinstance(f.get("previous_filename"), str) and f.get("previous_filename") != f.get("filename"): expected.append(f["previous_filename"])
+            closing = [x.get("path") for x in cpol if isinstance(x, dict) and x.get("mode") == "kapanis_yolu" and isinstance(x.get("path"), str)]
+            if sorted(set(expected)) != sorted(set(covered + closing)): err(errors, "part_coverage", "parca/kapanis yollari degisen tum yollari kapsamiyor")
+        prn = inside.get("pr_number")
+        if type(prn) is not int or prn <= 0: err(errors, "provenance_pr_number", "pozitif int degil")
+
+        src = fetch_json("repos/%s/actions/runs/%d" % (repo, source_run_id))
+        if src.get("event") != "pull_request": err(errors, "source_event", "kaynak run pull_request degil")
+        if str(src.get("path", "")).split("@")[0] != VERIFY_WORKFLOW: err(errors, "source_path", "kaynak workflow verify degil")
+        src_jobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100&filter=latest" % (repo, source_run_id))
+        serr = verify_source_result_error(src, src_jobs)
+        if serr: err(errors, "source_result", serr)
+        if src.get("head_sha") != reviewed_sha: err(errors, "source_head_sha", "kaynak verify run.head_sha reviewed_sha degil")
+        prs = src.get("pull_requests") or []
+        nums = [x.get("number") for x in prs if isinstance(x, dict)]
+        if nums:
+            if nums != [prn]: err(errors, "source_pr_mismatch", "kaynak verify run baska PR numarasiyla bagli")
+        else:
+            pulls = fetch_json("repos/%s/commits/%s/pulls" % (repo, reviewed_sha))
+            openxs = []
+            for x in pulls:
+                xh = x.get("head") or {}
+                if isinstance(x, dict) and x.get("state") == "open" and (xh.get("repo") or {}).get("full_name") == repo: openxs.append(x)
+            xh = (openxs[0].get("head") or {}) if len(openxs) == 1 else {}
+            if len(openxs) != 1 or openxs[0].get("number") != prn or xh.get("ref") != head_branch:
+                err(errors, "commit_pr_ambiguous", "commit'ten head_sha+dal+tek acik PR birebir bulunamadi")
+        pr = fetch_json("repos/%s/pulls/%s" % (repo, prn))
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        if (head.get("repo") or {}).get("full_name") != repo: err(errors, "fork_pr", "fork PR provenance desteklenmiyor")
+        if head.get("ref") != head_branch: err(errors, "current_head_branch", "guncel PR branch uyusmuyor")
+        if base.get("ref") != inside.get("base_ref"): err(errors, "current_base_ref", "guncel PR base ref uyusmuyor")
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError, zipfile.BadZipFile) as e:
+        if not errors: err(errors, "api_or_schema", type(e).__name__)
+    return errors
+
+
+def self_test():
+    failures = []
+    repo, decision, sha, branch = "o/r", "D-999", "a" * 40, "d-999-x"
+    base, newhead, newbase = "b" * 40, "c" * 40, "d" * 40
+    report = ("# review\nincelenen: %s\nbuilder_model: bildirilmedi\nreviewer_model: deepseek-v4.1-flash-free\nYUKSEK: 0 ORTA: 0 DUSUK: 0\n## PARCA 1/1\n--- RUNNER_KANIT_DETERMINISTIK ---\ncmd1 -> exit 0\ncmd2 -> exit 0\ncmd3 -> exit 1\n" % sha).encode()
+    inside = {"schema": 5, "decision": decision, "reviewed_sha": sha, "head_branch": branch, "base_sha": base, "base_ref": "master",
+              "pr_number": 99, "run_id": 42, "run_attempt": 1, "source_run_id": 7, "artifact_name": decision + "-review-" + sha,
+              "substantive_sha256": "e" * 64, "merge_base": base, "context_policy": [{"path":"x","mode":"diff_u20_import40_signature160","full_content":False,"truncated":False}], "parts":[{"index":1,"paths":["x"],"yuksek":0,"orta":0,"dusuk":0}],
+              "gate_contract_sha256": "0" * 64, "cross_manifest_sha256": "0" * 64, "verifier_template_facts": [], "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free", "kanit": [{"komut": "cmd1", "exit": 0}, {"komut": "cmd2", "exit": 0}, {"komut": "cmd3", "exit": 1}]}
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as z:
+        z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inside))
+    zdata = zbuf.getvalue(); digest = "sha256:" + hashlib.sha256(zdata).hexdigest()
+    rec = {"report_sha256": hashlib.sha256(report).hexdigest(), "yuksek": 0, "orta": 0, "dusuk": 0,
+           "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free",
+           "provenance": {"run_url": "https://github.com/o/r/actions/runs/42", "artifact_id": 11, "artifact_digest": digest, "source_run_id": 7}}
+    run = {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1}
+    src = {"event": "pull_request", "path": VERIFY_WORKFLOW, "status": "completed", "conclusion": "failure", "head_sha": sha, "pull_requests": []}
+    def jobset(ubuntu="success", windows="success", gate="failure", omit=None, cancelled=False):
+        rows = []
+        for name, conc in (("ubuntu", ubuntu), ("windows", windows), ("gate", gate)):
+            if name == omit: continue
+            rows.append({"name": name, "status": "completed", "conclusion": "cancelled" if cancelled and name == "gate" else conc})
+        return {"total_count": len(rows), "jobs": rows}
+    src_jobs = jobset()
+    art = {"id": 11, "workflow_run": {"id": 42}, "expired": False, "digest": digest, "size_in_bytes": len(zdata), "name": inside["artifact_name"]}
+    prcur = {"state": "open", "number": 99, "head": {"sha": newhead, "ref": branch, "repo": {"full_name": repo}}, "base": {"sha": newbase, "ref": "master"}}
+
+    def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs):
+        listingx = {"total_count": 1, "artifacts": [artx]} if listingx is None else listingx
+        pullsx = [prcur] if pullsx is None else pullsx
+        def fj(path):
+            if failrun and path.endswith("/42"): raise OSError("503")
+            if path.endswith("/42"): return runx
+            if path.endswith("/42/jobs?per_page=100"): return {"jobs": [{"name": "review", "conclusion": "success"}]}
+            if path.endswith("/actions/artifacts/11"): return artx
+            if "/actions/artifacts?per_page=100&name=" in path: return listingx
+            if path.endswith("/7"): return srcx
+            if path.endswith("/7/jobs?per_page=100&filter=latest"): return srcjobsx
+            if "/actions/runs/" in path:
+                try: rid = int(path.rsplit("/", 1)[1])
+                except (ValueError, IndexError): rid = -1
+                if rid in trusted_ids: return {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1}
+                return {"event": "pull_request", "path": VERIFY_WORKFLOW, "status": "completed", "conclusion": "success"}
+            if path.endswith("/commits/" + sha + "/pulls"): return pullsx
+            if path.endswith("/pulls/99"): return prx
+            if "/compare/" + base + "..." + sha in path: return {"files":[{"filename":"x"}]}
+            raise AssertionError(path)
+        return fj, lambda path: zdatax
+
+    def check(name, mut=None, want=0):
+        r = json.loads(json.dumps(rec)); kw = {}
+        def mutprov(fn):
+            inn = json.loads(json.dumps(inside)); fn(inn)
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inn))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg
+        if mut == "run_event": kw["runx"] = dict(run, event="workflow_dispatch")
+        elif mut == "artifact_run": kw["artx"] = dict(art, workflow_run={"id": 43}); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+        elif mut == "tamper_zip": kw["zdatax"] = zdata[:-1] + b"0"
+        elif mut == "api503": kw["failrun"] = True
+        elif mut == "source_sha": kw["srcx"] = dict(src, head_sha="0" * 40)
+        elif mut == "later":
+            old = dict(art, id=10, workflow_run={"id": 10})
+            kw["listingx"] = {"total_count": 2, "artifacts": [old, art]}
+        elif mut == "fake_after":
+            fakeart = dict(art, id=12, workflow_run={"id": 12})
+            kw["listingx"] = {"total_count": 2, "artifacts": [art, fakeart]}
+        elif mut == "fake_solo":
+            fakeart = dict(art, id=10, workflow_run={"id": 10})
+            kw["listingx"] = {"total_count": 1, "artifacts": [fakeart]}
+        elif mut == "trusted_before":
+            old = dict(art, id=10, workflow_run={"id": 10})
+            kw["listingx"] = {"total_count": 2, "artifacts": [old, art]}; kw["trusted_ids"] = (10, 42)
+        elif mut == "verdict": r["yuksek"] = 1
+        elif mut == "kanit":
+            inn = dict(inside); inn["kanit"] = []
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inn))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg
+        elif mut == "cpol":
+            inn = dict(inside); inn["context_policy"] = [{"path": "x", "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": True}]
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inn))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg
+        elif mut in ("quote", "bold"):
+            repbody = report + (b"ornek alinti: `YUKSEK: 9 ORTA: 9 DUSUK: 9` metin icinde\n" if mut == "quote" else b"")
+            if mut == "bold": repbody = repbody.replace(b"YUKSEK: 0 ORTA: 0 DUSUK: 0", b"**YUKSEK: 0 ORTA: 0 DUSUK: 0**", 1)
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", repbody); z.writestr("provenance.json", json.dumps(inside))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
+        elif mut == "model_record": r["reviewer_model"] = "actions/review-workflow"
+        elif mut == "model_report":
+            repbody = report.replace(b"reviewer_model: deepseek-v4.1-flash-free", b"reviewer_model: actions/review-workflow", 1)
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", repbody); z.writestr("provenance.json", json.dumps(inside))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
+        elif mut == "verifier_bad": mutprov(lambda inn: inn.__setitem__("verifier_template_facts", [{"path": "scripts/office_verifier_d999.ps1", "byte_equal": False, "gate_compatible": False, "sha256": "f" * 64}]))
+        elif mut == "verifier_custom": mutprov(lambda inn: inn.__setitem__("verifier_template_facts", [{"path": "scripts/office_verifier_d999.ps1", "byte_equal": False, "gate_compatible": True, "sha256": "f" * 64}]))
+        elif mut == "source_gate_failure": kw["srcx"] = dict(src, conclusion="failure"); kw["srcjobsx"] = jobset(gate="failure")
+        elif mut == "source_ubuntu_fail": kw["srcjobsx"] = jobset(ubuntu="failure")
+        elif mut == "source_windows_missing": kw["srcjobsx"] = jobset(omit="windows")
+        elif mut == "source_cancelled": kw["srcjobsx"] = jobset(cancelled=True)
+        elif mut == "source_inprogress": kw["srcx"] = dict(src, status="in_progress", conclusion=None)
+        elif mut == "source_pr_mismatch": kw["srcx"] = dict(src, pull_requests=[{"number": 55}])
+        elif mut == "coverage": mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["y"]))
+        elif mut == "partsum": mutprov(lambda inn: inn["parts"][0].__setitem__("yuksek", 1))
+        elif mut == "ambiguous": kw["pullsx"] = [prcur, dict(prcur, number=100)]
+        elif mut == "paged": kw["listingx"] = {"total_count": 101, "artifacts": [art]}
+        repbodyx = kw.pop("reportx", report)
+        fj, fb = fake(**kw)
+        rp = repbodyx + (b"x" if mut == "report" else b"")
+        got = validate(r, rp, repo, decision, sha, branch, fj, fb)
+        ok = bool(got) if want else not got
+        print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))
+        if not ok: failures.append(name)
+
+    check("P1 inceleme sonrasi kapanis/master merge: current head/base degisti -> PASS")
+    check("N1 workflow_dispatch run -> FAIL", "run_event", 1)
+    check("N2 artifact baska run -> FAIL", "artifact_run", 1)
+    check("N3 zip digest degisti -> FAIL", "tamper_zip", 1)
+    check("N4 committed rapor artifact baytlarindan farkli -> FAIL", "report", 1)
+    check("N5 API 503 -> FAIL closed", "api503", 1)
+    check("N6 kaynak run.head_sha reviewed_sha degil -> FAIL", "source_sha", 1)
+    check("P4 guvenilmeyen ayni-ad artifact once -> yok sayilip PASS", "later")
+    check("N8 artifact verdict ile review json farkli -> FAIL", "verdict", 1)
+    check("N12 provenance kanit listesi eksik -> FAIL", "kanit", 1)
+    check("N13 context_policy truncated=true -> FAIL", "cpol", 1)
+    check("N9 commit'ten tek acik PR bulunamadi -> FAIL", "ambiguous", 1)
+    check("P5 guvenilmeyen ayni-ad artifact sonra -> yok sayilip PASS", "fake_after")
+    check("N7 guvenilmeyen ayni-ad artifact tek basina -> FAIL", "fake_solo", 1)
+    check("N16 daha eski guvenilir artifact varken sonraki secilirse -> FAIL", "trusted_before", 1)
+    check("N10 artifact ad sorgusu eksik sayfa -> FAIL", "paged", 1)
+    check("N14 parca coverage degisen yollarla farkli -> FAIL", "coverage", 1)
+    check("N15 parca verdict toplami tek verdict ile farkli -> FAIL", "partsum", 1)
+    check("P2 metin icinde alintilanmis verdict yok sayilir -> PASS", "quote")
+    check("P3 tek bold verdict satiri bicem olarak PASS", "bold")
+    check("N17 verifier ci_gate olcutunu karsilamazsa -> FAIL", "verifier_bad", 1)
+    check("P6 sablon-turevi olmayan ama ci_gate uyumlu verifier -> PASS", "verifier_custom")
+    check("P7 gate=failure + ubuntu/windows success -> PASS", "source_gate_failure")
+    check("N18 kaynak verify in_progress -> FAIL", "source_inprogress", 1)
+    check("N20 ubuntu failure -> FAIL", "source_ubuntu_fail", 1)
+    check("N21 windows job eksik -> FAIL", "source_windows_missing", 1)
+    check("N22 job cancelled -> FAIL", "source_cancelled", 1)
+    check("N19 kaynak verify baska PR ile bagli -> FAIL", "source_pr_mismatch", 1)
+    check("N23 reviewer_model review json/provenance farkli -> FAIL", "model_record", 1)
+    check("N24 reviewer_model rapor/provenance farkli -> FAIL", "model_report", 1)
+    total = 30
+    print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(self_test() if "--self-test" in sys.argv else 2)

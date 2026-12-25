@@ -1,0 +1,51 @@
+name: review
+
+on:
+  workflow_run:
+    workflows: [verify]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: review-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: review
+    # Guvenilir is yalniz master/default-branch workflow'undan kosar; PR kodu checkout edilmez ve calistirilmaz.
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: uret
+        name: bagimsiz review artifact'i uret
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWER_API_KEY: ${{ secrets.REVIEWER_API_KEY }}
+          REVIEWER_API_URL: ${{ vars.REVIEWER_API_URL }}
+          REVIEWER_MODEL: ${{ vars.REVIEWER_MODEL }}
+          REVIEWER_MAX_TOKENS: ${{ vars.REVIEWER_MAX_TOKENS }}
+        run: python3 scripts/review_runner.py
+      - id: yukle
+        if: steps.uret.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.uret.outputs.artifact_name }}
+          path: review-artifact/
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 90
+      - name: artifact kapanis kimliklerini logla
+        if: steps.uret.outputs.skip != 'true'
+        run: |
+          echo "REVIEW_ARTIFACT_ID=${{ steps.yukle.outputs.artifact-id }}"
+          echo "REVIEW_ARTIFACT_DIGEST=sha256:${{ steps.yukle.outputs.artifact-digest }}"
+          echo "REVIEW_RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

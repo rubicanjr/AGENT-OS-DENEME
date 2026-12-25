@@ -71,6 +71,12 @@ jobs:
             git show "$CI_HEAD_SHA:scripts/ci_gate.py" > "$G"
             echo "[BOOTSTRAP] master'da ve base dalda scripts/ci_gate.py yok; head'deki kullanildi (yalniz kapiyi ilk getiren PR)"
           fi
+          V="$RUNNER_TEMP/review_provenance.py"
+          if git show "origin/master:scripts/review_provenance.py" > "$V" 2>/dev/null; then
+            echo "[OK]   review provenance dogrulayici origin/master'dan okundu"
+          else
+            echo "[BOOTSTRAP] review provenance dogrulayici yok; github-actions review kayitlari fail-closed"
+          fi
           python3 "$G" --root "$GITHUB_WORKSPACE" --from-env
   promote:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

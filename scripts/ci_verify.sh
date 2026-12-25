@@ -35,6 +35,9 @@ done < scripts/ci_regression.txt
 [ "$nm" -ge 13 ]; chk "regresyon modul sayisi >=13 (olculen=$nm)" $?
 "$PY" scripts/office_control_cors_test.py > /dev/null 2>&1; chk "cors_H18_H23" $?
 sub "ci_gate --self-test" "$PY" scripts/ci_gate.py --self-test
+sub "review_provenance --self-test" "$PY" scripts/review_provenance.py --self-test
+sub "review_runner --self-test" "$PY" scripts/review_runner.py --self-test
+sub "review_closing --self-test" "$PY" scripts/review_closing.py --self-test
 sub "ofis_guncelle --self-test" "$PY" scripts/ofis_guncelle.py --self-test
 sub "ofis_servis --self-test" "$PY" scripts/ofis_servis.py --self-test
 # D-152: premium elevation v3 veri denetimi (decoy 0/N, reps >= min_reps, provenance, surum); model cagrisi YOK.

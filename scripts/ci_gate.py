@@ -9,7 +9,7 @@
   --emit-record  CI kanitli verify kaydi satirini log'a basar (repoya YAZMAZ)
   --self-test    repo icinde gecici git repolariyla negatif/pozitif vakalar
 """
-import argparse, datetime, fnmatch, hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
+import argparse, datetime, fnmatch, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRANCH_RE = re.compile(r"^d-([0-9]{3})-[a-z0-9-]+$")
@@ -336,7 +336,21 @@ def check_record(r, root, base, head, num, line, run_check, base_branch="", bran
           any(isinstance(j, dict) and j.get("name") == "gate" and j.get("conclusion") == "success" for j in (info.get("jobs") or [])))
 
 
-def check_review(r, root, base, head, num, critical=True):
+def actions_review_errors(rv, rep, num, sha, branch):
+    """reviewer=github-actions icin artifact provenance olcumu; validator master ile birlikte kopyalanir, yoksa fail-closed."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_provenance.py")
+    if not os.path.exists(path): return [("validator_yok", "scripts/review_provenance.py")]
+    try:
+        spec = importlib.util.spec_from_file_location("review_provenance_trusted", path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        if not repo: return [("repo_yok", "GITHUB_REPOSITORY")]
+        return mod.validate(rv, rep, repo, "D-" + num, sha, branch)
+    except Exception as e:
+        return [("validator_hatasi", type(e).__name__)]
+
+
+def check_review(r, root, base, head, num, critical=True, branch="", review_check=None):
     rp = QA + "D-%s-review.json" % num
     # D-235 G-8: review artefakti silme-tespiti — dal tarihinde (base..head) silinip head'de yoksa FAIL.
     # Degistirme/yeniden yazma serbest (kapanis akisi bunu yapar); silme yasak: silme, olumsuz kaydi
@@ -372,6 +386,9 @@ def check_review(r, root, base, head, num, critical=True):
           tur and isinstance(bld, str) and bld != who and not bld.startswith(who + "-"))
     if critical: r.chk("guvenlik-kritik PR: reviewer yalniz defterde kritik=TAM True olan kimlik (truthy degil) (olculen=%r, kritik=%r)"
                        % (who, (ent or {}).get("kritik")), tur and ent.get("kritik") is True)
+    zorunlu = isinstance(reg.get("github-actions"), dict) and reg["github-actions"].get("zorunlu") is True
+    if critical and zorunlu:
+        r.chk("guvenlik-kritik PR: Actions-provenance zorunlu; reviewer=github-actions (ayri etkinlestirme karari)", who == "github-actions")
     url = "" if rv.get("session_url") is None else rv.get("session_url")
     rurl = reg_url(ent or {})
     r.chk("review session_url kaydin url_tipi enum degeriyle uyusuyor (url_tipi=%r; tanimsiz -> gecersiz)"
@@ -383,7 +400,7 @@ def check_review(r, root, base, head, num, critical=True):
     # (kayit sahteciligi vakasi D-235/c649a05: govde YUKSEK 1 iken json 0 yazilmisti ve kapi yakalayamadi)
     # Turkce varyant toleransi (YUKSEK/DUSUK buyuk-kucuk harf, iki-nokta/bosluk esnek); uc etiket sirasi yapinin kendisi
     rmetin = rep.decode("utf-8", "replace") if rep is not None else ""
-    vm = re.findall(r"Y[UÜ]KSEK\s*:?\s*(\d+)\s+ORTA\s*:?\s*(\d+)\s+D[UÜ]S[UÜ]K\s*:?\s*(\d+)", rmetin, re.IGNORECASE) if rep is not None else []
+    vm = re.findall(r"^\s*(?:\*\*)?Y[UÜ]KSEK\s*:?\s*(\d+)\s+ORTA\s*:?\s*(\d+)\s+D[UÜ]S[UÜ]K\s*:?\s*(\d+)(?:\*\*)?\s*$", rmetin, re.IGNORECASE | re.MULTILINE) if rep is not None else []
     # D-235 G-6: tam-bir-eslesme — birden fazla verdict satiri FAIL (sona sahte YUKSEK 0 satiri ekleme atagi; vm[-1] kacagi)
     vok = False
     if len(vm) == 1:
@@ -416,9 +433,13 @@ def check_review(r, root, base, head, num, critical=True):
     for p in extra or []: r.say("  review'dan sonra degisen (kapanis yolu degil): " + p)
     r.chk("review'dan sonra yalniz kapanis yollari degisti; aksi halde DELTA REVIEW gerekli (ihlal=%s)"
           % ("?" if extra is None else len(extra)), extra == [])
+    if who == "github-actions":
+        perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch)
+        for kod, detay in perrs[:6]: r.say("  provenance hatasi %s: %s" % (kod, detay))
+        r.chk("github-actions review provenance: run/artifact/rapor baytlari ve head_sha zinciri API'den dogrulandi (hata=%d)" % len(perrs), not perrs)
 
 
-def gate(root, base_ref, head_ref, branch, run_check=None, r=None):
+def gate(root, base_ref, head_ref, branch, run_check=None, r=None, review_check=None):
     r = r or R()
     base, head = resolve(root, base_ref), resolve(root, head_ref)
     if not r.chk("base ve head cozuldu (%s, %s)" % (base_ref, head_ref), bool(base and head)): return r
@@ -525,9 +546,9 @@ def gate(root, base_ref, head_ref, branch, run_check=None, r=None):
     if not touched:
         r.chk("korunan yola dokunulmadi (bagimsiz review zorunlu degil)", True)
         if num and show(root, head, QA + "D-%s-review.json" % num) is not None:  # istege bagli kayit da olculur; devin-separate-session yalniz burada gecerli
-            check_review(r, root, base, head, num, critical=False)
+            check_review(r, root, base, head, num, critical=False, branch=branch, review_check=review_check)
     elif not num: r.chk("korunan yol yalniz karar ID'li dal + allowlist + verifier ile degisebilir", False)
-    else: check_review(r, root, base, head, num)
+    else: check_review(r, root, base, head, num, branch=branch, review_check=review_check)
     return r
 
 
@@ -638,6 +659,7 @@ class _Repo:
                      REGISTRY: json.dumps({"version": 1, "reviewers": [
                          {"kimlik": "claude", "url_tipi": "claude_session", "kritik": True},
                          {"kimlik": "human", "url_tipi": "bos_ya_da_https", "kritik": True},
+                         {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False},
                          {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]}),
                      "tools/x.py": "x = 1\n", "tools/office_control.py": "c = 1\n", "docs/readme.md": "# r\n"})
         self.g("update-ref", "refs/remotes/origin/master", "master")  # defter yalniz TRUST'tan okunur (fallback YOK); fixture da gercek gibi origin/master tasir
@@ -677,8 +699,8 @@ class _Repo:
 
     def branch(self, name): self.g("checkout", "-q", "-b", name, "master")
 
-    def run(self, branch, run_check=None):
-        return gate(self.root, "master", "HEAD", branch, run_check=run_check, r=R(quiet=True))
+    def run(self, branch, run_check=None, review_check=None):
+        return gate(self.root, "master", "HEAD", branch, run_check=run_check, r=R(quiet=True), review_check=review_check)
 
     LOG0 = "| ID | Karar |\n| **D-100** | eski | ICRA | CLOSED |\n"
 
@@ -734,13 +756,14 @@ def self_test():
         uf = [al, vs, "tools/office_control.py", "tools/x.py", "scripts/guard.ps1", rv, rep, BRIEFS + "D-200_REPORT.md"]
         SURL, CURL = "https://app.devin.ai/sessions/" + "a" * 32, "https://claude.ai/code/session_01AbCdEf"
 
-        def reviewed(name, yuksek=0, extra=None, url=CURL, cite=True, mut=None, kritik=True, body_extra=""):
+        def reviewed(name, yuksek=0, extra=None, url=CURL, cite=True, mut=None, kritik=True, body_extra="", bold=False):
             """mut: kayit alanlarini ezer (None = alani sil). kritik=False: korunan yola dokunmayan kararli PR. body_extra: rapor govdesine eklenir (sahte-satir atagi testi)."""
             q = repo(); q.branch(name); f = q.decision("200", uf); f["tools/office_control.py" if kritik else "tools/x.py"] = "c = 2\n"; f.update(extra or {})
             x = q.commit(f)
+            vline = ("**YUKSEK: %d ORTA: 0 DUSUK: 0**" if bold else "YUKSEK: %d ORTA: 0 DUSUK: 0") % yuksek
             body = ("# review\nincelenen: %s\nbuilder_model: devin/test-builder-v1 reviewer_model: claude-test-v1\n"
                     "kanit komutlari:\npytest -x\ngit diff --stat\npython x.py --self-test\n"
-                    "YUKSEK: %d ORTA: 0 DUSUK: 0\n" % (x if cite else "-", yuksek) + body_extra).encode()
+                    % (x if cite else "-") + vline + "\n" + body_extra).encode()
             rec = {"decision_id": "D-200", "reviewed_sha": x, "yuksek": yuksek, "orta": 0, "dusuk": 0, "reviewer": "claude", "builder": "devin",
                    "session_url": url, "report_sha256": hashlib.sha256(body).hexdigest(), "builder_model": "devin/test-builder-v1",
                    "reviewer_model": "claude-test-v1",
@@ -748,6 +771,7 @@ def self_test():
             rec.update(mut or {})
             q.commit({rep: body, rv: json.dumps({a: b for a, b in rec.items() if b is not None})})
             return q
+        provok = lambda *a: []
         p = repo(); p.branch("d-200-kritik"); f = p.decision("200", uf); f["tools/office_control.py"] = "c = 2\n"; p.commit(f)
         t("G13 korunan yol degisti, review kaydi yok -> FAIL (PR review BEKLIYOR)", failed(p.run("d-200-kritik"), "review kaydi var"))
         p = reviewed("d-200-review-ok")
@@ -797,6 +821,18 @@ def self_test():
         # G88: sona sahte verdict satiri ekleme atagi -> FAIL (tek-eslesme kurali)
         qc = reviewed("d-200-cift", body_extra="YUKSEK: 0 ORTA: 0 DUSUK: 0\n")
         t("G88 cift verdict satiri (sahte son satir) -> FAIL (D-235 G-6)", failed(qc.run("d-200-cift"), "verdict"))
+        qi = reviewed("d-200-quote", body_extra="ornek alinti: `YUKSEK: 9 ORTA: 9 DUSUK: 9` metin icinde\n")
+        t("G92 metin icinde alintilanmis verdict yok sayilir -> PASS", qi.run("d-200-quote").fail == 0)
+        qbo = reviewed("d-200-bold", bold=True)
+        t("G93 tek verdict satiri markdown bold ise bicem olarak kabul -> PASS", qbo.run("d-200-bold").fail == 0)
+        wfy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.github/workflows/verify.yml"), encoding="utf-8").read() if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.github/workflows/verify.yml")) else ""
+        t("G94 review_provenance icin base-dal yedegi yok; yalniz master/fail-closed", "CI_BASE_REF:scripts/review_provenance.py" not in wfy)
+        oldexists = os.path.exists
+        try:
+            os.path.exists = lambda x: False if str(x).endswith("review_provenance.py") else oldexists(x)
+            missing_errors = actions_review_errors({}, b"", "200", "a" * 40, "d-200-x")
+        finally: os.path.exists = oldexists
+        t("G95 master dogrulayici yoksa github-actions kaydi validator_yok ile fail-closed", any(x[0] == "validator_yok" for x in missing_errors))
         # G89: tests bos liste -> FAIL (sifir-olcum kapisi)
         # G91: tests yalniz OZEL girdiler -> FAIL (D-235 G-9)
         qz = reviewed("d-200-ozel-atlatma")
@@ -826,6 +862,15 @@ def self_test():
         t("G16 review'dan sonra kod degisti -> FAIL (delta review gerekli)", failed(p.run("d-200-delta"), "DELTA REVIEW"))
         p = reviewed("d-200-kapanis"); p.commit({BRIEFS + "D-200_REPORT.md": "# rapor\n", LOG: p.LOG0 + "| **D-200** | yeni | ICRA | CLOSED |\n| **D-200b** | ek satir | ICRA | - |\n"})
         t("G17 review'dan sonra yalniz kapanis yollari (rapor + DECISION_LOG append) -> PASS", p.run("d-200-kapanis").fail == 0)
+        # Actions provenance v2: kapanis commit'i head'i ilerletse de PASS; kod commit'i FAIL; master merge base-originated filtreyle PASS.
+        p = reviewed("d-200-actions-ok", mut={"reviewer": "github-actions", "session_url": None})
+        t("AP1 actions review + provenance OK + kapanis commit'i -> PASS", p.run("d-200-actions-ok", review_check=provok).fail == 0)
+        t("AP2 actions review provenance FAIL -> FAIL", failed(p.run("d-200-actions-ok", review_check=lambda *a: [("sahte", "hata")]), "provenance"))
+        p = reviewed("d-200-actions-kod", mut={"reviewer": "github-actions", "session_url": None}); p.commit({"tools/office_control.py": "c = 3\n"})
+        t("AP3 inceleme -> kod commit'i -> FAIL (contributed korunuyor)", failed(p.run("d-200-actions-kod", review_check=provok), "DELTA REVIEW"))
+        p = reviewed("d-200-actions-merge", mut={"reviewer": "github-actions", "session_url": None})
+        p.g("checkout", "-q", "master"); p.commit({"docs/readme.md": "# ileri\n"}); p.g("checkout", "-q", "d-200-actions-merge"); p.g("merge", "-q", "--no-edit", "master")
+        t("AP4 master ilerledi + merge; yalniz base-originated degisiklik -> PASS", p.run("d-200-actions-merge", review_check=provok).fail == 0)
         p = repo(); p.branch("d-200-log"); f = p.decision("200", [al, vs]); f[LOG] = "| ID | Karar |\n| **D-100** | DEGISTI | ICRA | CLOSED |\n| **D-200** | yeni | ICRA | CLOSED |\n"; p.commit(f)
         t("G18 DECISION_LOG'da eski satir yeniden yazildi = korunan yol -> FAIL", failed(p.run("d-200-log"), "review kaydi var"))
         p = repo(); p.branch("d-200-geride"); f = p.decision("200", [al, vs, "tools/x.py"]); f["tools/x.py"] = "x = 2\n"; p.commit(f)
@@ -941,7 +986,8 @@ def self_test():
         t("G68 korunan yola dokunmayan PR'daki istege bagli kayitta reviewer == builder / YUKSEK > 0 -> FAIL",
           rf("d-200-ops2", "reviewer != builder", mut={"builder": "claude"}, kritik=False) and rf("d-200-ops3", "YUKSEK", yuksek=1, kritik=False))
         # --- D-183 R01..R10: reviewer kayit defteri (yalniz TRUST'tan okunur; fallback YOK)
-        REG0 = [{"kimlik": "claude", "url_tipi": "claude_session", "kritik": True}, {"kimlik": "human", "url_tipi": "bos_ya_da_https", "kritik": True}, {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]
+        REG0 = [{"kimlik": "claude", "url_tipi": "claude_session", "kritik": True}, {"kimlik": "human", "url_tipi": "bos_ya_da_https", "kritik": True},
+                {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False}, {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]
         jreg = lambda reviewers, version=1: json.dumps({"version": version, "reviewers": reviewers})
 
         def regvar(name, icerik, **kw):
@@ -960,6 +1006,11 @@ def self_test():
         t("R08 url_tipi uyusmuyor (claude + devin_session) -> FAIL", rvar("d-200-rk8", "url_tipi", jreg([dict(REG0[0], url_tipi="devin_session")] + REG0[1:])))
         t("R09 kritik olmayan kimlik kritik PR'da -> FAIL", rvar("d-200-rk9", "guvenlik-kritik PR", jreg(REG0), url=SURL, mut={"reviewer": "devin-separate-session"}))
         t("R10 gecerli defter + human (bos URL) kritik PR -> PASS", regvar("d-200-rk10", jreg(REG0), mut={"reviewer": "human", "session_url": None}).run("d-200-rk10").fail == 0)
+        REGA = jreg([dict(x, zorunlu=True) if x["kimlik"] == "github-actions" else x for x in REG0])
+        t("AP5 shadow gecis: zorunlu=False iken legacy kritik reviewer kapanmaz", regvar("d-200-ap-shadow", jreg(REG0)).run("d-200-ap-shadow").fail == 0)
+        t("AP6 enforce gecis: zorunlu=True iken legacy reviewer -> FAIL", rvar("d-200-ap-enforce", "Actions-provenance zorunlu", REGA))
+        qact = regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None})
+        t("AP7 enforce gecis: github-actions + provenance OK -> PASS", qact.run("d-200-ap-enforced", review_check=provok).fail == 0)
         p = reviewed("d-200-atif", cite=False)
         t("G46 review raporu reviewed_sha'yi icermiyor -> FAIL", failed(p.run("d-200-atif"), "metin olarak"))
         p, x = recorded("d-200-olay")
