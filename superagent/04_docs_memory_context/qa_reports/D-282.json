@@ -13,5 +13,5 @@
   "trap_raporu": 5
  },
  "total": 36,
- "not": "test_kapsami 3: Linux sahte fixture/mutasyon; gercek GitHub enforcement, review environment ve sahte-gate PR kabul testi UNVERIFIED. limit_pay 3: ci_gate 1074/1075 pay 1. gate_job_spoof, prompt_injection ve D-281 provenance gapleri acik. Bagimsiz inceleme sonucu uydurulmadi."
+ "not": "test_kapsami 3: Linux sahte fixture/mutasyon; gercek GitHub enforcement, review environment ve sahte-gate PR kabul testi UNVERIFIED. limit_pay 3: ci_gate 1074/1075 pay 1. gate_job_spoof, prompt_injection ve D-281 provenance gapleri acik; harness bootstrap reviews API tarafi gercek GitHub'da UNVERIFIED. Bagimsiz inceleme sonucu uydurulmadi."
 }

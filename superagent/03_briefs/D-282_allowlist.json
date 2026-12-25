@@ -6,6 +6,7 @@
     "scripts/review_runner.py",
     "scripts/review_provenance.py",
     "scripts/ci_gate.py",
+    "scripts/review_bootstrap.py",
     "scripts/ci_verify.sh",
     "superagent/00_charter/REVIEWER_REGISTRY.json",
     "superagent/03_briefs/D-281_BRIEF.md",
@@ -18,11 +19,12 @@
     "superagent/03_briefs/D-282_BRIEF.md",
     "superagent/03_briefs/D-282_allowlist.json",
     "scripts/office_verifier_d282.ps1",
+    "superagent/03_briefs/D-283_GATE_APP_TASLAK.md",
     "superagent/03_briefs/D-282_REPORT.md",
     "superagent/04_docs_memory_context/qa_reports/D-282.json",
     "superagent/00_charter/DECISION_LOG.md"
   ],
-  "unfreeze_scope": "D-281 ucu uzerinde yalniz Actions-provenance enforcement: github-actions zorunlu=true, legacy reviewer kayitlari korunan PR icin yetersiz; gate spoof threat modeli belgelenir, workflow davranisi bu kararda degistirilmez",
+  "unfreeze_scope": "D-281 ucu uzerinde Actions-provenance enforcement: github-actions zorunlu=true, legacy reviewer kayitlari korunan PR icin yetersiz; yalniz harness_diff durumunda TRUST registrydeki sabit operatorun mekanik olculen GitHub approvali bootstrap olur; gate spoof threat modeli ve D-283 app taslagı belgelenir",
   "limits": {
     "scripts/review_runner.py": 1520,
     "scripts/review_provenance.py": 850,
@@ -31,7 +33,8 @@
     "scripts/ci_gate.py": 1075,
     "scripts/ci_verify.sh": 95,
     "scripts/review_provider_probe.py": 140,
-    "scripts/review_closing.py": 170
+    "scripts/review_closing.py": 170,
+    "scripts/review_bootstrap.py": 130
   },
   "frozen": [
     "office_events.jsonl",

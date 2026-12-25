@@ -245,7 +245,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             def harness_yol(p):
                 if not isinstance(p, str): return False
                 if p.startswith(".github/workflows/"): return True
-                return p.casefold() in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1")
+                q = p.casefold(); return q in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1", "scripts/ci_gate.py") or q.startswith("scripts/review_")
             for f in cfs:
                 if isinstance(f, dict) and isinstance(f.get("filename"), str):
                     fn = f["filename"]
@@ -261,7 +261,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                         else:
                             removed = [l for l in patch.splitlines() if l.startswith("-") and not l.startswith("---")]
                             if removed: reg_blocked = True
-            if wf_block: err(errors, "harness_diff", "reviewed_sha'da workflow/ci_verify icerigi base'den farkli; Actions-kokenli kayit gecersiz (claude/deepseek/human yolu)")
+            if wf_block: err(errors, "harness_diff", "reviewed_sha'da workflow/ci_verify/gate/review-harness icerigi base'den farkli; Actions-kokenli kayit gecersiz (bootstrap/operator yolu)")
             if reg_blocked: err(errors, "regression_diff", "regresyon listesi salt-ekleme degil ya da patch alani yok; Actions-kokenli kayit gecersiz")
             closing = [x.get("path") for x in cpol if isinstance(x, dict) and x.get("mode") == "kapanis_yolu" and isinstance(x.get("path"), str)]
             if sorted(set(expected)) != sorted(set(covered + closing)): err(errors, "part_coverage", "parca/kapanis yollari degisen tum yollari kapsamiyor")
@@ -546,6 +546,9 @@ def self_test():
         elif mut == "wf_diff":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
+        elif mut == "wf_gate":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_gate.py", "patch": "@@ -1 +1 @@\n-a\n+b"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_gate.py"]))
         elif mut == "reg_del":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "patch": "@@ -1,2 +1,1 @@\n-modulA 5\n modulB 3"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
@@ -715,6 +718,7 @@ def self_test():
     check("N59 ayni fingerprint icin farkli hukum -> FAIL", "repeat_diff_verdict", 1, "review_verdict_repeat")
     check("P25 20 skipped + 1 gecerli artifact ureten kosu -> PASS", "skipped_scan_20")
     check("N116 31 skipped artifact uretmeyen kosu -> FAIL", "skipped_scan_31", 1, "review_run_skipped_scan_cap")
+    check("N117 ci_gate/review harness degisikligi iceren kayit -> FAIL", "wf_gate", 1, "harness_diff")
     for nm, mut, code in (
         ("N60 artifact_id pozitif int degil", "bad_artifact_id", "artifact_id"),
         ("N61 artifact_digest bicimi gecersiz", "bad_artifact_digest", "artifact_digest"),
@@ -832,7 +836,7 @@ def self_test():
                         ("P21 gate job attestation okuma izni contents/actions/attestations read ile sinirli", all(x in gatejob for x in ("attestations: read", "contents: read", "actions: read")))):
         print(("[OK]   " if cond else "[FAIL] ") + label)
         if not cond: failures.append(label.split()[0])
-    total = 139
+    total = 140
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

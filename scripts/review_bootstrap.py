@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""D-282 harness bootstrap: operatorun GitHub PR onayini reviews API'den dogrular (stdlib-only, fail-closed)."""
+import json, os, re, subprocess, sys
+
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _err(kod, detay):
+    return [(kod, detay)]
+
+
+def _event(env):
+    p = env.get("GITHUB_EVENT_PATH", "")
+    if not p: return None, None, "event_yok"
+    try: data = json.loads(open(p, encoding="utf-8").read())
+    except (OSError, ValueError): return None, None, "event_okunamadi"
+    pr = data.get("pull_request") if isinstance(data, dict) else None
+    if not isinstance(pr, dict): return None, None, "pull_request_yok"
+    num, user = pr.get("number"), (pr.get("user") or {}).get("login") if isinstance(pr.get("user"), dict) else None
+    if not isinstance(num, int) or isinstance(num, bool) or num <= 0: return None, None, "pr_numara_yok"
+    if not isinstance(user, str) or not user or len(user) > 80: return None, None, "pr_yazar_yok"
+    return num, user, ""
+
+
+def gh_reviews(repo, prnum):
+    """Reviews API ilk 100 kayit; tam 100 ise ust sinir belirsizdir ve cagiran fail-closed olur."""
+    p = subprocess.run(["gh", "api", "repos/%s/pulls/%d/reviews?per_page=100" % (repo, prnum)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+    if p.returncode != 0: return None
+    try: return json.loads(p.stdout.decode("utf-8", "replace"))
+    except ValueError: return None
+
+
+def errors(operator, head_sha, env=None, fetch=None):
+    """Operator onayi hatalari; bos liste = harness-diff icin dar bootstrap onayi gecerli."""
+    env = os.environ if env is None else env
+    if not isinstance(operator, str) or not LOGIN_RE.fullmatch(operator): return _err("operator_yok", "TRUST registry bootstrap_operator eksik/gecersiz")
+    if not isinstance(head_sha, str) or not SHA_RE.fullmatch(head_sha): return _err("head_sha", "guncel head SHA gecersiz")
+    repo = env.get("GITHUB_REPOSITORY", "")
+    if not REPO_RE.fullmatch(repo): return _err("repo_yok", "GITHUB_REPOSITORY")
+    prnum, yazar, ehata = _event(env)
+    if ehata: return _err(ehata, "GITHUB_EVENT_PATH pull_request payload")
+    if yazar == operator: return _err("operator_pr_yazari", "operator kendi PR'ini onaylayamaz; bootstrap yok")
+    rows = (fetch or gh_reviews)(repo, prnum)
+    if not isinstance(rows, list): return _err("reviews_api", "reviews API okunamadi ya da JSON liste degil")
+    if len(rows) >= 100: return _err("reviews_scan_cap", "100 veya daha fazla review; sonraki dismissal gizlenebilir, fail-closed")
+    son = None
+    for x in rows:
+        if not isinstance(x, dict): return _err("review_schema", "review kaydi nesne degil")
+        u = x.get("user") if isinstance(x.get("user"), dict) else {}
+        if u.get("login") != operator: continue
+        if u.get("type") != "User": return _err("operator_user_type", "operator review kullanicisi User degil")
+        state = x.get("state")
+        if state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            son = (state, x.get("commit_id"), x.get("author_association"))
+    if son is None: return _err("operator_onay_yok", "operator review kaydi yok")
+    if son[0] != "APPROVED": return _err("operator_onay_durumu", "son operator karari APPROVED degil: %s" % son[0])
+    if son[1] != head_sha: return _err("operator_onay_eski", "approval commit_id guncel head degil")
+    if son[2] != "OWNER": return _err("operator_owner_degil", "operator author_association OWNER degil")
+    return []
+
+
+def _selftest():
+    head, op = "a" * 40, "rubicanjr"
+    baseenv = {"GITHUB_REPOSITORY": "rubicanjr/AGENT-OS", "GITHUB_EVENT_PATH": ""}
+    def review(login=op, typ="User", state="APPROVED", commit=head, assoc="OWNER"):
+        return {"user": {"login": login, "type": typ}, "state": state, "commit_id": commit, "author_association": assoc}
+    goodrows = [review()]
+    def run(rows, env=None, mutop=op, muthead=head):
+        ev = dict(baseenv); ev.update(env or {})
+        if ev.get("GITHUB_EVENT_PATH") == "":
+            import tempfile
+            fd, ep = tempfile.mkstemp(); os.close(fd)
+            with open(ep, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": "devin-ai-integration[bot]"}}}, f)
+            ev["GITHUB_EVENT_PATH"] = ep
+        try: return errors(mutop, muthead, env=ev, fetch=lambda r, n: rows)
+        finally:
+            if ev.get("GITHUB_EVENT_PATH", "").startswith("/tmp/"): os.unlink(ev["GITHUB_EVENT_PATH"])
+    ok = 0
+    def t(ad, cond):
+        nonlocal ok
+        ok += bool(cond); print(("[OK]   " if cond else "[FAIL] ") + ad)
+    kod = lambda rows, **kw: (run(rows, **kw) or [("PASS", "")])[0][0]
+    t("B01 gecerli OWNER + APPROVED + current head -> PASS", run(goodrows) == [])
+    t("B02 API hatasi -> FAIL", kod(None) == "reviews_api")
+    t("B03 JSON nesne/liste degil -> FAIL", kod({}) == "reviews_api")
+    t("B04 100 review ust siniri -> FAIL", kod([{"x": 1}] * 100) == "reviews_scan_cap")
+    t("B05 operator review yok -> FAIL", kod([review(login="baska")]) == "operator_onay_yok")
+    t("B06 bot tipi operator review -> FAIL", kod([review(typ="Bot")]) == "operator_user_type")
+    t("B07 CHANGES_REQUESTED -> FAIL", kod([review(state="CHANGES_REQUESTED")]) == "operator_onay_durumu")
+    t("B08 eski commit_id -> FAIL", kod([review(commit="b" * 40)]) == "operator_onay_eski")
+    t("B09 sonradan CHANGES_REQUESTED eski approval'i gecersiz kilar -> FAIL", kod([review(), review(state="CHANGES_REQUESTED")]) == "operator_onay_durumu")
+    t("B10 change request sonrasi current-head reapproval -> PASS", run([review(state="CHANGES_REQUESTED"), review()]) == [])
+    t("B11 DISMISSED -> FAIL", kod([review(state="DISMISSED")]) == "operator_onay_durumu")
+    t("B12 COLLABORATOR OWNER degil -> FAIL", kod([review(assoc="COLLABORATOR")]) == "operator_owner_degil")
+    t("B13 operator login registry'de yok/gecersiz -> FAIL", errors("", head, env=baseenv)[0][0] == "operator_yok")
+    t("B14 event payload yok -> FAIL", errors(op, head, env=baseenv, fetch=lambda r, n: goodrows)[0][0] == "event_yok")
+    ev = dict(baseenv)
+    import tempfile
+    fd, ep = tempfile.mkstemp(); os.close(fd)
+    with open(ep, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": op}}}, f)
+    ev["GITHUB_EVENT_PATH"] = ep
+    t("B15 operator PR yazari ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
+    os.unlink(ep)
+    print("SELFTEST %s (%d/15)" % ("PASS" if ok == 15 else "FAIL", ok))
+    return 0 if ok == 15 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(_selftest() if "--self-test" in sys.argv else 2)

@@ -38,7 +38,6 @@ WIN_RES = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.I)
 DOCS = ("superagent/", "external_refs/")  # kararsiz (docs-only) PR'in *.md degistirebilecegi dizinler
 VFIELDS = ("decision_id", "verdict", "frozen_violations", "builder_actor", "verifier_actor", "verified_at", "checks")
 
-
 class R:
     def __init__(self, quiet=False):
         self.fail, self.lines, self.quiet = 0, [], quiet
@@ -52,40 +51,33 @@ class R:
         if not ok: self.fail = 1
         return bool(ok)
 
-
 def git(root, *a):
     p = subprocess.run(["git", "-C", root, "-c", "core.quotepath=off"] + list(a),
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return p.returncode, p.stdout
 
-
 def show(root, ref, path):
     rc, out = git(root, "show", "%s:%s" % (ref, path))
     return out if rc == 0 else None
 
-
 def blob(root, ref, path):
     rc, out = git(root, "rev-parse", "--verify", "--quiet", "%s:%s" % (ref, path))
     return out.decode().strip() if rc == 0 else None
-
 
 def resolve(root, ref):
     if not ref or ref.startswith("-"): return None
     rc, out = git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
     return out.decode().strip() if rc == 0 else None
 
-
 def names(root, spec):
     rc, out = git(root, "diff", "--name-only", "--no-renames", "-z", spec, "--")
     if rc != 0: return None
     return [x for x in out.decode("utf-8", "replace").split("\0") if x]
 
-
 def worktree_names(root):
     rc, out = git(root, "status", "--porcelain", "--untracked-files=all", "--no-renames", "-z")
     if rc != 0: return None
     return [x[3:] for x in out.decode("utf-8", "replace").split("\0") if len(x) > 3]
-
 
 def tree(root, ref):
     """{yol: mod}; None = olculemedi."""
@@ -98,11 +90,9 @@ def tree(root, ref):
             d[path] = meta.split()[0]
     return d
 
-
 def prefixes(path):
     parts = path.split("/")
     return ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
-
 
 def case_problems(base_tree, head_tree, changed):
     """Harf duyarsiz diskte (Windows) baska bir yolun ustune yazacak yollar."""
@@ -119,14 +109,12 @@ def case_problems(base_tree, head_tree, changed):
             if v and x not in v: out.add("base'deki yolun harf varyanti: %s ~ %s" % (x, sorted(v)[0]))
     return sorted(out)
 
-
 def trusted(root, base, path):
     """Kapi girdisi: once origin/master, yoksa PR'in base dali (None = ikisinde de yok -> cagiran bootstrap'e karar verir)."""
     for ref in (TRUST, base):
         raw = show(root, ref, path) if resolve(root, ref) else None
         if raw is not None: return raw
     return None
-
 
 def registry(root):
     """Reviewer kayit defteri: TRUST'tan okunur. {kimlik: kayit}; None = defter yok/bozuk/version!=1 (fail-closed, eski demete DONULMEZ)."""
@@ -145,17 +133,14 @@ def registry(root):
         if isinstance(k, str) and k and k not in out: out[k] = ent
     return out
 
-
 def reg_url(ent):
     """Kaydin session_url deseni; url_tipi ENUM'da tanimsizsa None (kayit GECERSIZ, atlanmaz)."""
     t = ent.get("url_tipi")
     return URL_TIPI.get(t) if isinstance(t, str) else None
 
-
 def unsafe_name(path):
     """Windows'ta baska bir dosyaya dusen / olusturulamayan yol bileseni (8.3 takma adi, sonu nokta-bosluk, ADS, ayrilmis ad)."""
     return any(WIN_BAD.search(c) or c.endswith((".", " ")) or WIN_RES.match(c) for c in path.split("/"))
-
 
 def ignored(root, paths):
     """.gitignore desenine uyan yollar (None = olculemedi). Izlenen ama ignore'lu dosya, kullanicinin yerel dosyasinin ustune sessizce yazar."""
@@ -168,24 +153,19 @@ def ignored(root, paths):
     if p.returncode not in (0, 1): return None
     return [x for x in p.stdout.decode("utf-8", "replace").split("\0") if x]
 
-
 def is_protected(path, pats):
     """Korunan liste + kod kurali: kok dizindeki *.md OLMAYAN her dosya (baslatici, yapilandirma, journal)."""
     return pmatch(path, pats) or ("/" not in path and not path.casefold().endswith(".md"))
 
-
 def is_doc(p):
     return p.endswith(".md") and (p.startswith(DOCS) or ("/" not in p and (bool(LOGBOOK_RE.match(p)) or p == "README.md")))
 
-
 def is_ancestor(root, a, b): return git(root, "merge-base", "--is-ancestor", a, b)[0] == 0
-
 
 def append_only(root, base, head, path):
     b, h = show(root, base, path), show(root, head, path)
     if h is None: return False
     return b is None or h.startswith(b)
-
 
 def lines_of(raw):
     out = []
@@ -193,7 +173,6 @@ def lines_of(raw):
         ln = ln.strip()
         if ln and not ln.startswith("#"): out.append(ln)
     return out
-
 
 def pmatch(path, pats):
     """Korunan yol eslesmesi harf DUYARSIZ (kullanici diski harf duyarsiz); unfrozen olcumu harf duyarli kalir."""
@@ -205,20 +184,16 @@ def pmatch(path, pats):
         elif fnmatch.fnmatchcase(path, p): return True
     return False
 
-
 def closing(num):
     d = "D-%s" % num
     return {BRIEFS + d + "_REPORT.md", BRIEFS + d + "_INDEPENDENT_REVIEW.md", QA + d + ".json",
             QA + d + "-verify.jsonl", QA + d + "-review.json", LOG}
 
-
 def is_closing(path, num): return path in closing(num) or bool(LOGBOOK_RE.match(path))
-
 
 def rec_hash(rec):
     body = {k: v for k, v in rec.items() if k != "record_sha256"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
-
 
 def regression(raw):
     """'modul [asgari_OK]' satirlari -> {modul: asgari}"""
@@ -228,7 +203,6 @@ def regression(raw):
         out[parts[0]] = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
     return out
 
-
 def decision_of(root, head, branch):
     """(num, allowlist_raw, verifier_raw); karar yoksa num=''."""
     m = BRANCH_RE.match(branch or "")
@@ -236,11 +210,9 @@ def decision_of(root, head, branch):
     num = m.group(1)
     return num, show(root, head, BRIEFS + "D-%s_allowlist.json" % num), show(root, head, "scripts/office_verifier_d%s.ps1" % num)
 
-
 def verifier_ok(raw):
     s = (raw or b"").decode("utf-8-sig", "replace")
     return "[switch]$DryRun" in s and "$BaseRef" in s
-
 
 def frozen_violations(root, base, head, changed, unfrozen, num, worktree=False):
     uf = set(x for x in unfrozen if isinstance(x, str))
@@ -349,6 +321,17 @@ def actions_review_errors(rv, rep, num, sha, branch, history_out=None):
     except Exception as e:
         return [("validator_hatasi", type(e).__name__)]
 
+def operator_bootstrap_errors(reg, head_sha):
+    """harness_diff tek hatasiysa operatorun GitHub PR approval'ini olcer; helper master ile kopyalanir."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_bootstrap.py")
+    if not os.path.exists(path): return [("bootstrap_validator_yok", "scripts/review_bootstrap.py")]
+    try:
+        spec = importlib.util.spec_from_file_location("review_bootstrap_trusted", path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        ent = reg.get("github-actions") if isinstance(reg, dict) else None
+        return mod.errors((ent or {}).get("bootstrap_operator"), head_sha)
+    except Exception as e: return [("bootstrap_validator_hatasi", type(e).__name__)]
+
 
 def check_review(r, root, base, head, num, critical=True, branch="", review_check=None):
     rp = QA + "D-%s-review.json" % num
@@ -438,6 +421,11 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
         hist = []
         perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch, history_out=hist)
         for note in hist[:10]: r.say("  onceki review hükmü: " + note)
+        if [k for k, _ in perrs] == ["harness_diff"]:
+            berrs = operator_bootstrap_errors(reg, head)
+            for kod, detay in berrs[:4]: r.say("  bootstrap hatasi %s: %s" % (kod, detay))
+            r.say("  harness bootstrap operator onayi: " + ("OK" if not berrs else "FAIL"))
+            if not berrs: perrs = []
         for kod, detay in perrs[:6]: r.say("  provenance hatasi %s: %s" % (kod, detay))
         r.chk("github-actions review provenance: run/artifact/rapor baytlari ve head_sha zinciri API'den dogrulandi (hata=%d)" % len(perrs), not perrs)
 
@@ -662,7 +650,7 @@ class _Repo:
                      REGISTRY: json.dumps({"version": 1, "reviewers": [
                          {"kimlik": "claude", "url_tipi": "claude_session", "kritik": True},
                          {"kimlik": "human", "url_tipi": "bos_ya_da_https", "kritik": True},
-                         {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False},
+                         {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False, "bootstrap_operator": "rubicanjr"},
                          {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]}),
                      "tools/x.py": "x = 1\n", "tools/office_control.py": "c = 1\n", "docs/readme.md": "# r\n"})
         self.g("update-ref", "refs/remotes/origin/master", "master")  # defter yalniz TRUST'tan okunur (fallback YOK); fixture da gercek gibi origin/master tasir
@@ -991,7 +979,7 @@ def self_test():
         # --- D-183 R01..R10: reviewer kayit defteri (yalniz TRUST'tan okunur; fallback YOK)
         REG0 = [{"kimlik": "claude", "url_tipi": "claude_session", "kritik": True}, {"kimlik": "human", "url_tipi": "bos_ya_da_https", "kritik": True},
                 {"kimlik": "deepseek", "url_tipi": "bos_ya_da_https", "kritik": True},
-                {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False}, {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]
+                {"kimlik": "github-actions", "url_tipi": "yok", "kritik": True, "zorunlu": False, "bootstrap_operator": "rubicanjr"}, {"kimlik": "devin-separate-session", "url_tipi": "devin_session", "kritik": False}]
         jreg = lambda reviewers, version=1: json.dumps({"version": version, "reviewers": reviewers})
 
         def regvar(name, icerik, **kw):
@@ -1016,8 +1004,20 @@ def self_test():
         t("AP7 enforce gecis: github-actions + provenance OK -> PASS", regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None}).run("d-200-ap-enforced", review_check=provok).fail == 0)
         qtmp = regvar("d-200-ap-tamper", REGA, mut={"reviewer": "deepseek", "session_url": None}); qtmp.commit({REGISTRY: jreg(REG0)})  # PR defterini gevsetmeye calisir
         t("AP9 PR icindeki registry gevsetmesi enforcement'i devre disi birakamaz -> FAIL", failed(qtmp.run("d-200-ap-tamper"), "Actions-provenance zorunlu"))
+        hb = lambda *a: [("harness_diff", "x")]
+        qtmp = regvar("d-200-ap-boot-no", REGA, mut={"reviewer": "github-actions", "session_url": None})
+        oldboot = globals()["operator_bootstrap_errors"]
+        try:
+            globals()["operator_bootstrap_errors"] = lambda reg, head: [("operator_onay_yok", "x")]
+            t("AP10 harness_diff + operator onayi yok -> FAIL", failed(qtmp.run("d-200-ap-boot-no", review_check=hb), "github-actions review provenance"))
+            qtmp2 = regvar("d-200-ap-boot-ok", REGA, mut={"reviewer": "github-actions", "session_url": None})
+            globals()["operator_bootstrap_errors"] = lambda reg, head: []
+            t("AP11 yalniz harness_diff + gecerli operator onayi -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=hb).fail == 0)
+            qtmp3 = regvar("d-200-ap-boot-extra", REGA, mut={"reviewer": "github-actions", "session_url": None})
+            t("AP12 harness_diff + ek provenance hatasi operator onayiyla acilamaz -> FAIL", failed(qtmp3.run("d-200-ap-boot-extra", review_check=lambda *a: [("harness_diff", "x"), ("artifact_run", "x")]), "github-actions review provenance"))
+        finally: globals()["operator_bootstrap_errors"] = oldboot
         pent = {x.get("kimlik"): x for x in json.loads(open(os.path.join(ROOT, REGISTRY), encoding="utf-8-sig").read()).get("reviewers", []) if isinstance(x, dict)}
-        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
+        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and pent.get("github-actions", {}).get("bootstrap_operator") == "rubicanjr" and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
         p = reviewed("d-200-atif", cite=False)
         t("G46 review raporu reviewed_sha'yi icermiyor -> FAIL", failed(p.run("d-200-atif"), "metin olarak"))
         p, x = recorded("d-200-olay")

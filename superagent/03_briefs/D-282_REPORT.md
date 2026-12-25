@@ -6,33 +6,36 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 | satir | sha256 | yol |
 |---|---|---|
 | 70 | 91c49ada248d8c5e | .github/workflows/review.yml |
-| 115 | e47edb2c2ecde3a1 | .github/workflows/verify.yml |
+| 122 | e4ba8e0fa4cc7699 | .github/workflows/verify.yml |
 | 1518 | 0731adf1576114e3 | scripts/review_runner.py |
-| 841 | 9f9b27c77d3d74dd | scripts/review_provenance.py |
+| 845 | f2a60d77d6175594 | scripts/review_provenance.py |
 | 163 | d70ca4906ae6a4b7 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
-| 1074 | bbb43672fb926394 | scripts/ci_gate.py |
-| 89 | 65abb82dd5986f98 | scripts/ci_verify.sh |
+| 1074 | 890cb5af7aaee883 | scripts/ci_gate.py |
+| 112 | 3e59e60210e35c09 | scripts/review_bootstrap.py |
+| 90 | 9a5772ef48150942 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 121 | 1657775d58975869 | scripts/office_verifier_d282.ps1 |
-| 12 | dd252ed37f6d82e0 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 74 | 9b47c143615b7446 | superagent/03_briefs/D-282_BRIEF.md |
-| 45 | 26bc28fc0c93e907 | superagent/03_briefs/D-282_allowlist.json |
-| 17 | 0e365cc86d1b3a23 | superagent/04_docs_memory_context/qa_reports/D-282.json |
-| 366 | d4b4e293457fb15a | superagent/00_charter/DECISION_LOG.md |
+| 12 | 3c285bb2eae993dc | superagent/00_charter/REVIEWER_REGISTRY.json |
+| 80 | e8c912986cf323b7 | superagent/03_briefs/D-282_BRIEF.md |
+| 48 | 3f18b2cf673016d1 | superagent/03_briefs/D-282_allowlist.json |
+| 61 | 57a2fc2d43d2ba2e | superagent/03_briefs/D-283_GATE_APP_TASLAK.md |
+| 17 | 485eeb0d743df57d | superagent/04_docs_memory_context/qa_reports/D-282.json |
+| 366 | 7ccffd53d93d5f56 | superagent/00_charter/DECISION_LOG.md |
 
 ## Uygulanan degisiklik
 1. `superagent/00_charter/REVIEWER_REGISTRY.json`: `github-actions.zorunlu=true`; legacy kimlikler hala defterde `kritik=true` ama korunan PR icin enforcement'ta yetersiz.
-2. `scripts/ci_gate.py`: AP6/AP7 testleri enforcement anlamini olcer; AP8 production registry invarianti; AP9 PR icinde registry gevsetmenin TRUST registry uzerindeki enforcement'i kapatamadigini olcer.
+2. `scripts/ci_gate.py`: AP6/AP7 enforcement; AP8 production registry invarianti; AP9 registry tamper; AP10-AP12 yalniz `harness_diff` icin operator GitHub approval bootstrap'i. `scripts/review_bootstrap.py`: reviews API olcumunu ayri stdlib modulde yapar. `verify.yml` gate job'u `pull-requests: read` alir ve trusted helper'i master'dan kopyalar.
 3. D-281 v7.6.1 ucu merge edildi. Bu D-282 bundle'i/stack'i D-281 dosyalarini da icerir; D-281 ayrilmazsa gate icin allowlist bu yigilmis farki kapsar.
 
 ## Test ve mutasyon olcumleri (Linux, sahte fixture)
-- `python3 scripts/ci_gate.py --self-test`: 115/115 PASS.
+- `python3 scripts/ci_gate.py --self-test`: 118/118 PASS.
+- `python3 scripts/review_bootstrap.py --self-test`: 15/15 PASS.
 - AP6: zorunlu registry fixture'inda BUILDER'in ekledigi claude/deepseek/human kaydi korunan PR'i geciremedi.
 - AP7: `github-actions` + enjekte provenance OK -> PASS.
 - AP9: PR icinde registry `zorunlu=false` yapilinca bile TRUST registry nedeniyle deepseek kaydi `Actions-provenance zorunlu` nedeniyle FAIL.
-- Mutasyon olcumu (`/home/ubuntu/d282-mutation.out`): baseline rc=0 `SELFTEST PASS (115/115)`; registry `zorunlu=false` mutant rc=1 `SELFTEST FAIL (114/115)`; enforcement kosulu kapali mutant rc=1 `SELFTEST FAIL (113/115)`.
-- `python3 scripts/review_provenance.py --self-test`: 139/139 PASS; runner 81/81; closing 6/6; py_compile rc=0.
+- Mutasyon olcumu: onceki registry/enforcement mutantlari dustu; yeni bootstrap mutasyonlari scan-cap `14/15`, current-head `14/15`, APPROVED-state `12/15`; `harness_diff` kosul gevsemesi gate self-test `117/118` FAIL. `if not berrs` mutasyonu ayri kontrol kaldirilinca guvenlik anlamli hale getirildi ve AP10 tarafindan yakalanir.
+- `python3 scripts/review_provenance.py --self-test`: 140/140 PASS; runner 81/81; closing 6/6; py_compile rc=0. N117: `ci_gate`/`scripts/review_*` degisikligi harness_diff sayilir.
 - Tam `scripts/ci_regression.txt`: 34/34 modul PASS.
 - `ci_gate --base 56b7d3e`: rc=1; beklenen bloklayici `qa_reports/D-282-review.json` yok. Frozen/allowlist/protected-path olcumleri PASS.
 
@@ -55,4 +58,4 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 Sonuclar UNVERIFIED.
 
 ## TRAP / durustluk
-Test gevsetilmedi. `ci_gate.py` limiti 1074/1075, pay 1. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bagimsiz inceleme yapilmadi; sonuc uydurulmadi. Merge kullanicinindir.
+Test gevsetilmedi. `ci_gate.py` limiti 1074/1075, pay 1; `review_bootstrap.py` 112/130, `verify.yml` 122/125, `ci_verify.sh` 90/95. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bagimsiz inceleme yapilmadi; sonuc uydurulmadi. Merge kullanicinindir.

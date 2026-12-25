@@ -54,6 +54,7 @@ jobs:
       contents: read
       actions: read
       attestations: read
+      pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -80,6 +81,12 @@ jobs:
             echo "[OK]   review provenance dogrulayici origin/master'dan okundu"
           else
             echo "[BOOTSTRAP] review provenance dogrulayici yok; github-actions review kayitlari fail-closed"
+          fi
+          B="$RUNNER_TEMP/review_bootstrap.py"
+          if git show "origin/master:scripts/review_bootstrap.py" > "$B" 2>/dev/null; then
+            echo "[OK]   bootstrap onay dogrulayici origin/master'dan okundu"
+          else
+            echo "[BOOTSTRAP] bootstrap onay dogrulayici yok; harness bootstrap fail-closed"
           fi
           python3 "$G" --root "$GITHUB_WORKSPACE" --from-env
   promote:
