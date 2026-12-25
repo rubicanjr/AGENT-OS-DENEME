@@ -20,7 +20,7 @@ T1-T6 gecerli; ozellikle T5 limit payi, T6 verify artefakti BUILDER yazamaz.
 
 ## LIMIT + HEDEF (v7.4 olculen)
 - `scripts/review_runner.py`: limit 1520, olculen 1518, pay 2
-- `scripts/review_provenance.py`: limit 480, olculen 477, pay 3
+- `scripts/review_provenance.py`: limit 480, olculen 478, pay 2
 - `scripts/review_closing.py`: limit 170, olculen 163, pay 7
 - `.github/workflows/review.yml`: limit 60, olculen 55, pay 5
 - `.github/workflows/verify.yml`: limit 125, olculen 111, pay 14
@@ -37,7 +37,7 @@ T1-T6 gecerli; ozellikle T5 limit payi, T6 verify artefakti BUILDER yazamaz.
 4. Y-2 sinirlari: run'in KENDISI silinirse API'de gorunmez; log silme ve 100'den fazla success run'li depoda sayfalama fail-closed/operasyonel sinir olarak kalir. Run-name yalniz head SHA tasidigi icin ayni head/farkli base durumunda muhafazakar over-block olabilir. Bunlar `[CAPABILITY_GAP: artifact_delete]` altinda acik kalir.
 
 ## SELF-TEST LISTESI
-R1 `python3 scripts/review_provenance.py --self-test` exit 0, 46/46. R2 artifact-missing mutasyonu exit 1 (N34/N35 yakalar). R3 `python3 scripts/review_runner.py --self-test` exit 0, 81/81. R4 `python3 scripts/ci_gate.py --self-test` exit 0, 113/113. R4b `python3 scripts/review_closing.py --self-test` exit 0, 6/6. R5 `python3 -m py_compile` exit 0. R6 tam `ci_regression` 34/34. R7 gercek Actions/provider uretimi ve Windows UNVERIFIED.
+R1 `python3 scripts/review_provenance.py --self-test` exit 0, 47/47. R2 artifact-missing mutasyonu exit 1 (N34/N35 yakalar). R3 `python3 scripts/review_runner.py --self-test` exit 0, 81/81. R4 `python3 scripts/ci_gate.py --self-test` exit 0, 113/113. R4b `python3 scripts/review_closing.py --self-test` exit 0, 6/6. R5 `python3 -m py_compile` exit 0. R6 tam `ci_regression` 34/34. R7 gercek Actions/provider uretimi ve Windows UNVERIFIED.
 
 ## O-1/O-2/D-1/D-2/D-3 OLcumleri
 - O-1 ORTA: `verify.yml` gate yalniz `pull_request` kosar (satir 51-52); `ci_gate.py` push olayinda bilincli PASS der (629-631). Master'a dogrudan push sonrasi gate'i anlamli kosacak PR-bağlami yoktur; stable promote dogrudan push'u reddeder (verify.yml 99-103). Esas kontrol branch protection'dir; admin muafiyeti `[CAPABILITY_GAP: admin_bypass]`.

@@ -8,14 +8,14 @@ Hedef: Actions `workflow_run` artifact provenance'ini mekanik olcmek; PR kodunu 
 | 55 | bc7e80d4c5ba5df4 | .github/workflows/review.yml |
 | 111 | d022fb8eebd7b267 | .github/workflows/verify.yml |
 | 1518 | e045cf45a673a532 | scripts/review_runner.py |
-| 477 | 2ce4bdb33f4ce9c7 | scripts/review_provenance.py |
+| 478 | 5603782b19dcc214 | scripts/review_provenance.py |
 | 163 | 84f4b5c11c0347 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
 | 1068 | cbfadddfa8f4ad02 | scripts/ci_gate.py |
 | 88 | 41bfa48d81bb78f4 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 12 | fe60059f5558c443 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 61 | 2cb7d5f81775b696 | superagent/03_briefs/D-281_BRIEF.md |
+| 61 | be91ec019415af44 | superagent/03_briefs/D-281_BRIEF.md |
 | 40 | c742978a7c02f1b0 | superagent/03_briefs/D-281_allowlist.json |
 | 17 | 1ef6484ac671ade0 | superagent/04_docs_memory_context/qa_reports/D-281.json |
 | 363 | cd2e4df212f33c76 | superagent/00_charter/DECISION_LOG.md |
@@ -26,8 +26,8 @@ Hedef: Actions `workflow_run` artifact provenance'ini mekanik olcmek; PR kodunu 
 3. Y-2 artifact silme: `review.yml` run-name'e kaynak head SHA yazilir. Validator ayni SHA'li success review run'larini tarar; artifact-ureten run'da canli exact-name artifact yoksa/expired ise FAIL, onceki attempt success sonrasi rerun artifact'i varsa FAIL. Kapanis adimi `skipped` olan mesru skip/reuse run'i artifact uretmedigi icin PASS kalir.
 
 ## Test olcumleri (Linux, sahte API/saglayici)
-- `python3 scripts/review_provenance.py --self-test`: 46/46 PASS; N34 silinmis artifact FAIL, N35 expired artifact FAIL, N36 onceki success attempt rerun FAIL, P9/P10/P11 mesru skip/artifact/failed-rerun PASS.
-- Mutasyon: `review_run_artifact_missing` kontrolu kaldirilan kopya `rc=1`, N34/N35 FAIL, toplam 44/46; kontroller teste bagli.
+- `python3 scripts/review_provenance.py --self-test`: 47/47 PASS; N34 silinmis artifact FAIL, N35 expired artifact FAIL, N36 onceki success attempt rerun FAIL, P9/P10/P11 mesru skip/artifact/failed-rerun PASS; N37 run-name SHA tasimiyor FAIL.
+- Mutasyon: `review_run_artifact_missing` kontrolu kaldirilan kopya `rc=1`, N34/N35 FAIL, toplam 45/47; kontroller teste bagli.
 - `python3 scripts/review_runner.py --self-test`: 81/81 PASS.
 - `python3 scripts/ci_gate.py --self-test`: 113/113 PASS.
 - `python3 scripts/review_closing.py --self-test`: 6/6 PASS; C5 zorunlu=true fixture, golge-mod red testi ci_gate AP1.

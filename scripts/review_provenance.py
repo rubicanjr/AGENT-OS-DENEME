@@ -76,6 +76,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if run.get("event") != "workflow_run": err(errors, "run_event", "review run workflow_run degil: %r" % run.get("event"))
         if str(run.get("path", "")).split("@")[0] != REVIEW_WORKFLOW: err(errors, "run_path", "review workflow path degil")
         if run.get("status") != "completed" or run.get("conclusion") != "success": err(errors, "run_result", "review run completed+success degil")
+        if reviewed_sha not in ("%s %s" % (run.get("name") or "", run.get("display_title") or "")): err(errors, "run_name_sha", "review run adi kaynak head SHA tasimiyor")
         jobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, run_id)).get("jobs", [])
         if not any(j.get("name") == "review" and j.get("conclusion") == "success" for j in jobs): err(errors, "review_job", "review job success degil")
 
@@ -109,11 +110,9 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             xid = x.get("id") if isinstance(x, dict) else None
             if type(xid) is not int or reviewed_sha not in ("%s %s" % (x.get("name") or "", x.get("display_title") or "")): continue
             xjobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, xid)).get("jobs", [])
-            xjob = next((j for j in xjobs if isinstance(j, dict) and j.get("name") == "review"), {})
-            steps = xjob.get("steps")
+            steps = next((j for j in xjobs if isinstance(j, dict) and j.get("name") == "review"), {}).get("steps")
             if not isinstance(steps, list): err(errors, "review_steps", "review job adimlari okunamadi"); continue
-            st = [q for q in steps if isinstance(q, dict) and q.get("name") == "artifact kapanis kimliklerini logla"]
-            if len(st) != 1: err(errors, "review_steps", "artifact kapanis adimi eksik/tekrarli"); continue
+            if len(st := [q for q in steps if isinstance(q, dict) and q.get("name") == "artifact kapanis kimliklerini logla"]) != 1: err(errors, "review_steps", "artifact kapanis adimi eksik/tekrarli"); continue
             if st[0].get("conclusion") == "skipped": continue  # mesru skip/reuse: artifact uretmez
             if st[0].get("conclusion") != "success": err(errors, "review_steps", "artifact kapanis adimi success degil"); continue
             for attempt in range(1, x.get("run_attempt") if type(x.get("run_attempt")) is int else 1):
@@ -282,7 +281,7 @@ def self_test():
     rec = {"report_sha256": hashlib.sha256(report).hexdigest(), "yuksek": 0, "orta": 0, "dusuk": 0,
            "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free",
            "provenance": {"run_url": "https://github.com/o/r/actions/runs/42", "artifact_id": 11, "artifact_digest": digest, "source_run_id": 7}}
-    run = {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1}
+    run = {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1, "name": "review-" + sha, "display_title": "review-" + sha}
     src = {"event": "pull_request", "path": VERIFY_WORKFLOW, "status": "completed", "conclusion": "failure", "head_sha": sha, "pull_requests": []}
     def jobset(ubuntu="success", windows="success", gate="failure", omit=None, cancelled=False):
         rows = []
@@ -343,6 +342,7 @@ def self_test():
             kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
             r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
         if mut == "run_event": kw["runx"] = dict(run, event="workflow_dispatch")
+        elif mut == "run_name": kw["runx"] = dict(run, name="review", display_title="review")
         elif mut == "artifact_run": kw["artx"] = dict(art, workflow_run={"id": 43}); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
         elif mut == "tamper_zip": kw["zdatax"] = zdata[:-1] + b"0"
         elif mut == "api503": kw["failrun"] = True
@@ -468,7 +468,8 @@ def self_test():
     check("N35 basarili review run artifact'i expired -> FAIL", "run_expired", 1)
     check("N36 basarili attempt sonrasi rerun artifact'i -> FAIL", "rerun_after_success", 1)
     check("P11 onceki attempt failure idi; rerun artifact'i -> PASS", "rerun_after_failure")
-    total = 46
+    check("N37 review run adi head SHA tasimiyor -> FAIL", "run_name", 1)
+    total = 47
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
