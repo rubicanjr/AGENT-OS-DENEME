@@ -387,6 +387,7 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
     if critical: r.chk("guvenlik-kritik PR: reviewer yalniz defterde kritik=TAM True olan kimlik (truthy degil) (olculen=%r, kritik=%r)"
                        % (who, (ent or {}).get("kritik")), tur and ent.get("kritik") is True)
     zorunlu = isinstance(reg.get("github-actions"), dict) and reg["github-actions"].get("zorunlu") is True
+    if critical and who == "github-actions" and not zorunlu: r.chk("github-actions golge modda korunan yol icin yeterli degil; claude/deepseek/human gerekir", False)
     if critical and zorunlu:
         r.chk("guvenlik-kritik PR: Actions-provenance zorunlu; reviewer=github-actions (ayri etkinlestirme karari)", who == "github-actions")
     url = "" if rv.get("session_url") is None else rv.get("session_url")
@@ -864,13 +865,13 @@ def self_test():
         t("G17 review'dan sonra yalniz kapanis yollari (rapor + DECISION_LOG append) -> PASS", p.run("d-200-kapanis").fail == 0)
         # Actions provenance v2: kapanis commit'i head'i ilerletse de PASS; kod commit'i FAIL; master merge base-originated filtreyle PASS.
         p = reviewed("d-200-actions-ok", mut={"reviewer": "github-actions", "session_url": None})
-        t("AP1 actions review + provenance OK + kapanis commit'i -> PASS", p.run("d-200-actions-ok", review_check=provok).fail == 0)
+        t("AP1 golge modda actions review korunan yolu tek basina acamaz -> FAIL", failed(p.run("d-200-actions-ok", review_check=provok), "golge modda"))
         t("AP2 actions review provenance FAIL -> FAIL", failed(p.run("d-200-actions-ok", review_check=lambda *a: [("sahte", "hata")]), "provenance"))
         p = reviewed("d-200-actions-kod", mut={"reviewer": "github-actions", "session_url": None}); p.commit({"tools/office_control.py": "c = 3\n"})
         t("AP3 inceleme -> kod commit'i -> FAIL (contributed korunuyor)", failed(p.run("d-200-actions-kod", review_check=provok), "DELTA REVIEW"))
-        p = reviewed("d-200-actions-merge", mut={"reviewer": "github-actions", "session_url": None})
-        p.g("checkout", "-q", "master"); p.commit({"docs/readme.md": "# ileri\n"}); p.g("checkout", "-q", "d-200-actions-merge"); p.g("merge", "-q", "--no-edit", "master")
-        t("AP4 master ilerledi + merge; yalniz base-originated degisiklik -> PASS", p.run("d-200-actions-merge", review_check=provok).fail == 0)
+        p = reviewed("d-200-merge-base")
+        p.g("checkout", "-q", "master"); p.commit({"docs/readme.md": "# ileri\n"}); p.g("checkout", "-q", "d-200-merge-base"); p.g("merge", "-q", "--no-edit", "master")
+        t("AP4 master ilerledi + merge; yalniz base-originated degisiklik -> PASS", p.run("d-200-merge-base").fail == 0)
         p = repo(); p.branch("d-200-log"); f = p.decision("200", [al, vs]); f[LOG] = "| ID | Karar |\n| **D-100** | DEGISTI | ICRA | CLOSED |\n| **D-200** | yeni | ICRA | CLOSED |\n"; p.commit(f)
         t("G18 DECISION_LOG'da eski satir yeniden yazildi = korunan yol -> FAIL", failed(p.run("d-200-log"), "review kaydi var"))
         p = repo(); p.branch("d-200-geride"); f = p.decision("200", [al, vs, "tools/x.py"]); f["tools/x.py"] = "x = 2\n"; p.commit(f)
