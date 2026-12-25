@@ -1,6 +1,9 @@
-# D-281 RAPOR — review provenance v7.6 (dal-gecmisi taramasi + mutasyon sweep)
+# D-281 RAPOR — review provenance v7.6.2 (dal-gecmisi taramasi + schema/public/O-3 kucuk duzeltme)
 
-Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact'inin provenance'ini mekanik dogrulamak. v7.6 attestation'i TEK dayanak yapmaz: taban run/artifact/digest/head_sha API zinciri korunur, public repoda attestation zorunlu ek katmandir. Actions kaydi golge moddadur; korunan yolu tek basina acmaz. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
+Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact'inin provenance'ini mekanik dogrulamak. v7.6.2 attestation'i TEK dayanak yapmaz: taban run/artifact/digest/head_sha API zinciri korunur, public repoda attestation zorunlu ek katmandir. Actions kaydi golge moddadur; korunan yolu tek basina acmaz. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
+
+## Guncel bagimsiz inceleme durumu
+Koordinatorun ilettigi DeepSeek sonucu `32773bf` icin yuksek 2, orta 4, dusuk 3. Bulgu ayrintilari bu oturumda yeniden olculmedi; ancak bu sonuc varken PASS review kaydi UYDURMA olur. `qa_reports/D-281-review.json` bilincli yazilmadi. Eski `c0d6ff4` incelemesi yalniz onceki ucun tarihsel girdisidir.
 
 ## Dosya tablosu (satir / sha256-ilk16 / yol)
 | satir | sha256 | yol |
@@ -10,15 +13,16 @@ Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact
 | 1518 | 0731adf1576114e3 | scripts/review_runner.py |
 | 841 | 9f9b27c77d3d74dd | scripts/review_provenance.py |
 | 163 | d70ca4906ae6a4b7 | scripts/review_closing.py |
-| 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
+| 136 | 76e3a96c4966dbb9 | scripts/review_provider_probe.py |
 | 1070 | 8c3f102c55426bd5 | scripts/ci_gate.py |
 | 89 | 65abb82dd5986f98 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
-| 12 | fe60059f5558c443 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 78 | db67addcac939386 | superagent/03_briefs/D-281_BRIEF.md |
-| 40 | 015ee918ba5f68a1 | superagent/03_briefs/D-281_allowlist.json |
-| 17 | 3921eaefd7c48d09 | superagent/04_docs_memory_context/qa_reports/D-281.json |
-| 365 | e9ca9ae067f541b7 | superagent/00_charter/DECISION_LOG.md |
+| 12 | 072a817bc8ac412f | superagent/00_charter/REVIEWER_REGISTRY.json |
+| 96 | 6d22d9ddd74eb970 | superagent/00_charter/ROLE_SEPARATION.md |
+| 79 | 27c91a3fba4e2ae8 | superagent/03_briefs/D-281_BRIEF.md |
+| 41 | 84c734e670b6aec1 | superagent/03_briefs/D-281_allowlist.json |
+| 17 | 6e33aab891bcb007 | superagent/04_docs_memory_context/qa_reports/D-281.json |
+| 365 | a7bdcf8a4b563111 | superagent/00_charter/DECISION_LOG.md |
 
 ## v7.5 uygulanan degisiklikler
 1. Master `56b7d3e` merge edildi; DECISION_LOG'da D-281 + D-277/D-277b satirlarinin ucu de korunarak cakisik blok cozuldu. Rebase yok.
@@ -26,7 +30,8 @@ Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact
 3. `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` (v4.2.2) `review.md` ve `provenance.json` icin ayri attestation uretir. Validator `gh attestation verify` cagrisinda repo, signer workflow `.github/workflows/review.yml`, `refs/heads/master`, digest ve GitHub-hosted runner politikasini uygular; signer-workflow/source-ref CVE duzeltmesi icin gh>=2.102.0 sart. ubuntu-24.04 runner-images main olcumu image 20261129.29.1 / GitHub CLI 2.106.0 (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md); rolling image duserse validator fail-closed; bypass yok, cert-identity-exact alternatifi ancak ayri guvenlik review ile degerlendirilir. Attestation API public kaynakta auth'suz okunabilir ama fine-grained tokenla `attestations:read` gerekir (https://docs.github.com/en/rest/repos/attestations); gate job'una acik `attestations: read` eklendi. Enjekte edilebilir runner ile offline test edildi.
 4. Mod secimi PR/kayitta degil trusted master validatorindedir: `private=false` ise attestation zorunlu; yoksa RED. `private=true` ise sessiz gevseme yok, FAIL. Repo visibility alani okunamazsa FAIL.
 5. Schema 6'ya cikildi; attestation oncesi schema-5 artifact'ler reuse adayi olmaz. Sayfalama/run-name/API-hata isi tamamlandi: 10x100 ust sinir, artifact ureten kosu icin 20, artifact uretmeyen skipped kosu icin 30 ayrimli tarama siniri, API 403/429/timeout fail-closed.
-6. Private gecis plani: private Free'de environment/branch-protection/attestation yok; ayri reviewer deposu public ise kod sizintisi riski, private Free ise ayni yokluk; Pro environment/branch protection saglar ama attestation icin resmi belgeye gore Enterprise Cloud gerekir. 0 USD esdeger isolation `[CAPABILITY_GAP: private_zero_cost_review_isolation]`.
+6. v7.6.2 kucuk duzeltmeleri: `review_provider_probe.py` schema 6 kullanir ve `--self-test` schema-5 reddini olcer (136/140, pay 4). `REVIEWER_REGISTRY.github-actions.yeterlilik` artik TASLAK degil: guncel DeepSeek sonucu yuksek 2 oldugu icin kapanis kaydi yoktur. `ROLE_SEPARATION` icindeki 2026-11-22 private/protection-yok paragrafi guncel operator olcumuyle bayatlandi: repo public, master/stable protected=true, zorunlu check ubuntu+windows+gate; degisikligi kimin yaptigi UNVERIFIED.
+7. Private gecis plani: private Free'de environment/branch-protection/attestation yok; ayri reviewer deposu public ise kod sizintisi riski, private Free ise ayni yokluk; Pro environment/branch protection saglar ama attestation icin resmi belgeye gore Enterprise Cloud gerekir. 0 USD esdeger isolation `[CAPABILITY_GAP: private_zero_cost_review_isolation]`.
 
 ## v7.6 F-1..F-6 duzeltme ve karar olcumleri
 1. F-2/F-1: tarama artik yalniz bugunku `review-<sha>-<dal>` degil, PR `created_at` degerinden itibaren ayni dalin tum basarili review kosularini tarar. Basarili artifact-ureten run icin canli artifact yoksa `review_run_artifact_missing`, expired ise ayri `review_run_artifact_expired`; iki metinde de kurtarma `yeni PR ac` yazar: ayni PR icinde yeni SHA + gecerli inceleme eski silinmis/expired kaydi ortadan kaldirmaz; yalniz yeni PR `created_at` scan baslangicini ilerletir. Run/logun kendisi silinirse API'de gorunemeyecegi icin bu alt gap acik kalir.
@@ -69,7 +74,8 @@ Not: self-test exit kodu, beklenen negatifin dogru yakalandigini dogrulayan harn
 - `python3 scripts/review_runner.py --self-test`: 81/81 PASS.
 - `python3 scripts/ci_gate.py --self-test`: 113/113 PASS.
 - `python3 scripts/review_closing.py --self-test`: 6/6 PASS.
-- `python3 -m py_compile`: 4 Python dosyasi rc=0.
+- `python3 scripts/review_provider_probe.py --self-test`: P1 PASS; schema 5 reddediliyor, probe schema 6 kullaniyor. `SCHEMA_VERSION` 5 yapilan mutasyon rc=1 FAIL, geri alinmis dosya rc=0 PASS.
+- `python3 -m py_compile`: 5 Python dosyasi rc=0.
 - Tam `scripts/ci_regression.txt`: 34/34 modul PASS. `ci_gate --base 56b7d3e`: rc=1, tek beklenen neden `qa_reports/D-281-review.json` yok; frozen/allowlist/protected-path olcumleri PASS.
 - Node/Windows/gercek API/gercek Actions/gercek attestation/environment secret izolasyonu: UNVERIFIED.
 
@@ -80,7 +86,7 @@ Attestation artifact uretiminin master review workflow'undan geldigini ve dosya 
 `zorunlu=false` iken BUILDER'in yazdigi iyi bicimli `deepseek`/`claude`/`human` kaydi korunan PR'i acabilir. D-281 bunu kapatmaz. Ayri enforcement karari `zorunlu=true` yapmalidir; harness-degistiren PR'in kabul yolu operator onayli bootstrap review'dur. Gate spoof threat: master `ci_gate.py` okunsa bile `pull_request` uzerindeki PR workflow'u ayni adli sahte yesil `gate` job'u uretebilir; bu enforcement brief'inde `pull_request_target`/workflow_run/CODEOWNERS secenekleriyle ayrica degerlendirilecek.
 
 ## Operator kurulum ve rollback
-Brief'teki en kisa adimlar gecerlidir: `review` environment, deployment branch yalniz master, secret'lar environment altinda, repo-level `REVIEWER_*` secret yok. Ilk kosuda attestation+artifact kontrol edilir. Rollback: environment secret silinirse review fail-closed durur; kod rollback PR revert'idir. Repo secret geri eklenmesi guvenlik gerilemesidir.
+Brief'teki en kisa adimlar gecerlidir: `review` environment, deployment branch yalniz master, secret'lar environment altinda, repo-level `REVIEWER_*` secret yok. O-3 resmi belge sonucu: branch policy listesi public repoda auth’suz/`Actions:read` ile okunabilir; repo secret listesi collaborator + `Secrets:read` ister. Bu oturum API/secret cagrisi yapmadigi icin mekanik dogrulama UNVERIFIED; operator adimi brief'tedir, izin genisletme yok. Ilk kosuda attestation+artifact kontrol edilir. Rollback: environment secret silinirse review fail-closed durur; kod rollback PR revert'idir. Repo secret geri eklenmesi guvenlik gerilemesidir.
 
 ## TRAP / durustluk
-Test gevsetilmedi; test sayisi azaltilmadi. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bagimsiz inceleme yapilmadi; sonuc uydurulmadi. Merge kullanicinindir.
+Test gevsetilmedi; test sayisi azaltilmadi. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bu oturum yeni bagimsiz inceleme uretmedi; mevcut yuksek-2 sonucu varken PASS kaydi yazilmadi/uyurulmadi. Merge kullanicinindir.

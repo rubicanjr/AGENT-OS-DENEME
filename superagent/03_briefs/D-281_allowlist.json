@@ -8,6 +8,7 @@
     "scripts/ci_gate.py",
     "scripts/ci_verify.sh",
     "superagent/00_charter/REVIEWER_REGISTRY.json",
+    "superagent/00_charter/ROLE_SEPARATION.md",
     "superagent/03_briefs/D-281_BRIEF.md",
     "superagent/03_briefs/D-281_allowlist.json",
     "scripts/office_verifier_d281.ps1",
@@ -17,7 +18,7 @@
     "superagent/04_docs_memory_context/qa_reports/D-281.json",
     "superagent/00_charter/DECISION_LOG.md"
   ],
-  "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, environment secret ayrimi ve public attestation ek katmani, urun davranisi degismez",
+  "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, environment secret ayrimi ve public attestation ek katmani, urun davranisi degismez; v7.6.2 kucuk duzeltme: provider probe schema 6, public/protection bayat notu ve O-3 dogrulama izinleri belgelenir",
   "limits": {
     "scripts/review_runner.py": 1520,
     "scripts/review_provenance.py": 850,

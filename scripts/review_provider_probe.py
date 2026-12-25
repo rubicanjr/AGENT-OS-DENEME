@@ -15,6 +15,8 @@ import hashlib, json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_runner as rr
 
+SCHEMA_VERSION = 6
+
 DEFAULT_PAIRS = [
     ("D-260", "cc824d7114ec894a5fc11d957cd7669bc4106391", "c5ea5681632ca0acf26c5c9db643947d4143d07e"),
     ("D-259", "c5ea5681632ca0acf26c5c9db643947d4143d07e", "c99b097adc6e2393276b64640b91b3d2718733d5"),
@@ -22,18 +24,15 @@ DEFAULT_PAIRS = [
     ("D-267", "7fad6d72c9c09dcbd83d6992ad7c1c7c25b2b0e2", "04d4a75ccaef190568ba64a1a76434e3ac28f535"),
 ]
 
-
 def resolve(cwd, ref):
     p = rr.git_out(cwd, "rev-parse", ref)
     if p.returncode != 0: raise rr.ReviewError("ref cozulemedi: " + ref)
     return p.stdout.decode().strip()
 
-
 def payload_for(prompt, model, max_tokens):
     return {"model": model, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": "Bagimsiz kod inceleyicisi. Yalniz rapor uret."},
                          {"role": "user", "content": prompt}]}
-
 
 def small_probe(key, url, model, max_tokens):
     if "--prompt-file" in sys.argv:
@@ -46,7 +45,6 @@ def small_probe(key, url, model, max_tokens):
     raw = text.encode("utf-8", "replace")
     print("PASS bytes=%d sha256=%s verdict_line=%s" % (len(raw), hashlib.sha256(raw).hexdigest(), bool(rr.verdict_line_counts(text))))
     return 0 if rr.verdict_line_counts(text) else 1
-
 
 def parse_args():
     repo, pairs, outdir = ".", list(DEFAULT_PAIRS), None
@@ -65,7 +63,6 @@ def parse_args():
                 if i + 3 >= len(sys.argv): raise rr.ReviewError("--pair D-NNN base head ister")
                 pairs.append((sys.argv[i + 1], sys.argv[i + 2], sys.argv[i + 3]))
     return repo, pairs, outdir
-
 
 def e2e(repo, key, url, model, max_tokens):
     brief_path = os.path.join(repo, "superagent/00_charter/REVIEW_BRIEF_TEMPLATE.md")
@@ -95,7 +92,7 @@ def e2e(repo, key, url, model, max_tokens):
             report = rr.compose_report(model_text, evrows, builder_model, model).encode("utf-8", "replace")
             rerr = rr.report_rules_error(report, sha, evrows)
             if rerr: raise rr.ReviewError("rapor kurallari: " + rerr)
-            prov = {"schema": 5, "merge_base": mb, "reviewed_sha": sha, "context_policy": policies, "parts": infos,
+            prov = {"schema": SCHEMA_VERSION, "merge_base": mb, "reviewed_sha": sha, "context_policy": policies, "parts": infos,
                     "builder": builder, "builder_model": builder_model, "reviewer_model": model,
                     "gate_contract_sha256": hashlib.sha256(contract).hexdigest(), "cross_manifest_sha256": hashlib.sha256(manifest).hexdigest(),
                     "verifier_template_facts": vfacts}
@@ -109,8 +106,15 @@ def e2e(repo, key, url, model, max_tokens):
             print("E2E FAIL %s %s: %s" % (decision, type(x).__name__, str(x)[:240]))
     return 1 if failures else 0
 
+def self_test():
+    bad, cur = rr.provenance_rules_error(".", {"schema": 5}, b""), rr.provenance_rules_error(".", {"schema": SCHEMA_VERSION}, b"")
+    ok = bad == "schema 6 degil" and cur != "schema 6 degil" and SCHEMA_VERSION == 6
+    print(("[OK]   " if ok else "[FAIL] ") + "P1 probe schema 6 kullanir; schema 5 validatorca reddedilir")
+    return 0 if ok else 1
 
 def main():
+    if "--self-test" in sys.argv:
+        return self_test()
     key = os.environ.get("REVIEWER_API_KEY", "")
     if not key:
         print("HATA: REVIEWER_API_KEY ortam degiskeni yok")
