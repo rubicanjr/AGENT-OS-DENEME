@@ -16,7 +16,7 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 121 | 1657775d58975869 | scripts/office_verifier_d282.ps1 |
 | 12 | dd252ed37f6d82e0 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 74 | ab6cc18f7089df7d | superagent/03_briefs/D-282_BRIEF.md |
+| 74 | 9b47c143615b7446 | superagent/03_briefs/D-282_BRIEF.md |
 | 45 | 26bc28fc0c93e907 | superagent/03_briefs/D-282_allowlist.json |
 | 17 | 0e365cc86d1b3a23 | superagent/04_docs_memory_context/qa_reports/D-282.json |
 | 366 | d4b4e293457fb15a | superagent/00_charter/DECISION_LOG.md |
@@ -40,7 +40,7 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 1. Legacy self-record: enforcement merge sonrasi korunan PR'de kapanir.
 2. Registry tamper: PR icindeki degisiklik enforcement'i etkilemez; yalniz merge sonrasi gelecegi etkiler.
 3. Artifact sahteciligi: D-281 zinciri daraltir; prompt injection, run/log silme ve empty-change shopping acik kalir.
-4. Gate spoof: mevcut `verify.yml` `pull_request` ile PR workflow tanimini kullanir; PR gercek gate olcumu yapmadan ayni adli yesil `gate` uretebilir. `pull_request_target` default-branch tanimini kullanir ama ayni-ad check ambiguity'sini tek basina kapatmaz. Org/enterprise required workflow en guclu secenek ama kisisel repo icin uygulanabilirlik UNVERIFIED. CODEOWNERS insan onayidir, mekanik kapatma degildir. `[CAPABILITY_GAP: gate_job_spoof]` acik.
+4. Gate spoof: mevcut `verify.yml` `pull_request` ile PR workflow tanimini kullanir; PR gercek gate olcumu yapmadan ayni adli yesil `gate` uretebilir. `pull_request_target` default-branch tanimini kullanir ama ayni-ad check ambiguity'sini tek basina kapatmaz; resmi protected-branches belgesi ayni job adinin birden cok workflow'da ambiguous sonuc verdigini soyler. Org/enterprise required workflow en guclu secenek ama kisisel repo icin uygulanabilirlik UNVERIFIED. CODEOWNERS insan onayidir, mekanik kapatma degildir. `[CAPABILITY_GAP: gate_job_spoof]` acik.
 
 ## Gecis, geriye uyumluluk ve rollback
 - Merge oncesi TRUST registry hala `zorunlu=false`; D-282 bootstrap olarak operator onayli gercek legacy review ile kapanabilir. Merge sonrasi legacy yeni korunan PR'de yetersizdir.

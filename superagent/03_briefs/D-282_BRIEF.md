@@ -11,7 +11,7 @@ ARCHITECT + BUILDER ayni ajan; VERIFIER GitHub Actions; COMMITTER operator. FULL
 
 ## RESMI BELGE KANITLARI
 - `pull_request_target` default-branch baglaminda kosar ve PR head'indeki guvensiz kodun calistirilmasini engeller; ancak head checkout/calistirma yapilirsa guvenlik yine bozulur: https://docs.github.com/en/actions/reference/events-that-trigger-workflows
-- Repo branch protection zorunlu status check'lerin successful/skipped/neutral olmasini kabul eder ve check ya da commit-status olabilir: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+- Repo branch protection zorunlu status check'lerin successful/skipped/neutral olmasini kabul eder, check ya da commit-status olabilir ve ayni job adinin birden cok workflow'da kullanilmasinin ambiguous status check sonucu verdigini soyler: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
 - Skipped job status'u `Success` raporlar: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/about-status-checks
 - Ruleset "Require workflows to pass before merging" org/enterprise duzeyinde belirli workflow file gerektirebilir; repo rulesets sayfasinda bu secenek enterprise-cloud dokumaninda yer alir: https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets
 - CODEOWNERS dosya sahibi review mekanizmasi: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
