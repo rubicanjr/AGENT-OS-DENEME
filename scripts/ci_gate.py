@@ -1012,13 +1012,12 @@ def self_test():
         t("R10 gecerli defter + human (bos URL) kritik PR -> PASS", regvar("d-200-rk10", jreg(REG0), mut={"reviewer": "human", "session_url": None}).run("d-200-rk10").fail == 0)
         REGA = jreg([dict(x, zorunlu=True) if x["kimlik"] == "github-actions" else x for x in REG0])
         t("AP5 shadow gecis fixture'i: zorunlu=False iken legacy kritik reviewer kapanirdi (tarihsel gecis)", regvar("d-200-ap-shadow", jreg(REG0)).run("d-200-ap-shadow").fail == 0)
-        legacy_ok = all(rvar("d-200-ap-" + who, "Actions-provenance zorunlu", REGA, mut={"reviewer": who, "session_url": None if who in ("deepseek", "human") else CURL}) for who in ("claude", "deepseek", "human"))
-        t("AP6 enforce gecis: BUILDER'in ekledigi claude/deepseek/human kaydi korunan PR'i geciremez", legacy_ok)
-        qact = regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None})
-        t("AP7 enforce gecis: github-actions + provenance OK -> PASS", qact.run("d-200-ap-enforced", review_check=provok).fail == 0)
+        t("AP6 enforce gecis: BUILDER'in ekledigi claude/deepseek/human kaydi korunan PR'i geciremez", all(rvar("d-200-ap-" + who, "Actions-provenance zorunlu", REGA, mut={"reviewer": who, "session_url": None if who in ("deepseek", "human") else CURL}) for who in ("claude", "deepseek", "human")))
+        t("AP7 enforce gecis: github-actions + provenance OK -> PASS", regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None}).run("d-200-ap-enforced", review_check=provok).fail == 0)
+        qtmp = regvar("d-200-ap-tamper", REGA, mut={"reviewer": "deepseek", "session_url": None}); qtmp.commit({REGISTRY: jreg(REG0)})  # PR defterini gevsetmeye calisir
+        t("AP9 PR icindeki registry gevsetmesi enforcement'i devre disi birakamaz -> FAIL", failed(qtmp.run("d-200-ap-tamper"), "Actions-provenance zorunlu"))
         pent = {x.get("kimlik"): x for x in json.loads(open(os.path.join(ROOT, REGISTRY), encoding="utf-8-sig").read()).get("reviewers", []) if isinstance(x, dict)}
-        ap8 = pent.get("github-actions", {}).get("zorunlu") is True and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions"))
-        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", ap8)
+        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
         p = reviewed("d-200-atif", cite=False)
         t("G46 review raporu reviewed_sha'yi icermiyor -> FAIL", failed(p.run("d-200-atif"), "metin olarak"))
         p, x = recorded("d-200-olay")

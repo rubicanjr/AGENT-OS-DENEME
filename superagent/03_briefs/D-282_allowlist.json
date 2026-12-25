@@ -1,0 +1,45 @@
+{
+  "decision": "D-282",
+  "unfrozen": [
+    ".github/workflows/review.yml",
+    ".github/workflows/verify.yml",
+    "scripts/review_runner.py",
+    "scripts/review_provenance.py",
+    "scripts/ci_gate.py",
+    "scripts/ci_verify.sh",
+    "superagent/00_charter/REVIEWER_REGISTRY.json",
+    "superagent/03_briefs/D-281_BRIEF.md",
+    "superagent/03_briefs/D-281_allowlist.json",
+    "scripts/office_verifier_d281.ps1",
+    "scripts/review_provider_probe.py",
+    "scripts/review_closing.py",
+    "superagent/03_briefs/D-281_REPORT.md",
+    "superagent/04_docs_memory_context/qa_reports/D-281.json",
+    "superagent/03_briefs/D-282_BRIEF.md",
+    "superagent/03_briefs/D-282_allowlist.json",
+    "scripts/office_verifier_d282.ps1",
+    "superagent/03_briefs/D-282_REPORT.md",
+    "superagent/04_docs_memory_context/qa_reports/D-282.json",
+    "superagent/00_charter/DECISION_LOG.md"
+  ],
+  "unfreeze_scope": "D-281 ucu uzerinde yalniz Actions-provenance enforcement: github-actions zorunlu=true, legacy reviewer kayitlari korunan PR icin yetersiz; gate spoof threat modeli belgelenir, workflow davranisi bu kararda degistirilmez",
+  "limits": {
+    "scripts/review_runner.py": 1520,
+    "scripts/review_provenance.py": 850,
+    ".github/workflows/review.yml": 80,
+    ".github/workflows/verify.yml": 125,
+    "scripts/ci_gate.py": 1075,
+    "scripts/ci_verify.sh": 95,
+    "scripts/review_provider_probe.py": 140,
+    "scripts/review_closing.py": 170
+  },
+  "frozen": [
+    "office_events.jsonl",
+    "stable",
+    "master"
+  ],
+  "tests": [
+    "test_office_pilot",
+    "test_pilot_genel"
+  ]
+}

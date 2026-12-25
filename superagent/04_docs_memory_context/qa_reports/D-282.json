@@ -1,0 +1,17 @@
+{
+ "decision": "D-282",
+ "builder": "devin",
+ "builder_model": "devin/cognition",
+ "kriterler": {
+  "brief_uyumu": 5,
+  "test_kapsami": 3,
+  "fail_closed": 5,
+  "olcum_durustlugu": 5,
+  "limit_pay": 3,
+  "dokuman_tutarlilik": 5,
+  "gap_beyani": 5,
+  "trap_raporu": 5
+ },
+ "total": 36,
+ "not": "test_kapsami 3: Linux sahte fixture/mutasyon; gercek GitHub enforcement, review environment ve sahte-gate PR kabul testi UNVERIFIED. limit_pay 3: ci_gate 1074/1075 pay 1. gate_job_spoof, prompt_injection ve D-281 provenance gapleri acik. Bagimsiz inceleme sonucu uydurulmadi."
+}
