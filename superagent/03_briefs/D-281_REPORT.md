@@ -8,14 +8,14 @@ Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact
 | 70 | 91c49ada248d8c5e | .github/workflows/review.yml |
 | 115 | e47edb2c2ecde3a1 | .github/workflows/verify.yml |
 | 1518 | 0731adf1576114e3 | scripts/review_runner.py |
-| 830 | 11cd390d37a8fea0 | scripts/review_provenance.py |
+| 841 | 9f9b27c77d3d74dd | scripts/review_provenance.py |
 | 163 | d70ca4906ae6a4b7 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
 | 1070 | 8c3f102c55426bd5 | scripts/ci_gate.py |
 | 89 | 65abb82dd5986f98 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 12 | fe60059f5558c443 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 78 | 28b35f59dd3bd9d3 | superagent/03_briefs/D-281_BRIEF.md |
+| 78 | db67addcac939386 | superagent/03_briefs/D-281_BRIEF.md |
 | 40 | 015ee918ba5f68a1 | superagent/03_briefs/D-281_allowlist.json |
 | 17 | 3921eaefd7c48d09 | superagent/04_docs_memory_context/qa_reports/D-281.json |
 | 365 | e9ca9ae067f541b7 | superagent/00_charter/DECISION_LOG.md |
@@ -25,15 +25,15 @@ Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact
 2. `review` job'u `environment: review` altina alindi; workflow genel `permissions: {}`, job izinleri yalniz `contents/actions/id-token/attestations`. Secret degerleri repo secret'i degil environment secret olmali; olculemeyen GitHub ayari UNVERIFIED.
 3. `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` (v4.2.2) `review.md` ve `provenance.json` icin ayri attestation uretir. Validator `gh attestation verify` cagrisinda repo, signer workflow `.github/workflows/review.yml`, `refs/heads/master`, digest ve GitHub-hosted runner politikasini uygular; signer-workflow/source-ref CVE duzeltmesi icin gh>=2.102.0 sart. ubuntu-24.04 runner-images main olcumu image 20261129.29.1 / GitHub CLI 2.106.0 (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md); rolling image duserse validator fail-closed; bypass yok, cert-identity-exact alternatifi ancak ayri guvenlik review ile degerlendirilir. Attestation API public kaynakta auth'suz okunabilir ama fine-grained tokenla `attestations:read` gerekir (https://docs.github.com/en/rest/repos/attestations); gate job'una acik `attestations: read` eklendi. Enjekte edilebilir runner ile offline test edildi.
 4. Mod secimi PR/kayitta degil trusted master validatorindedir: `private=false` ise attestation zorunlu; yoksa RED. `private=true` ise sessiz gevseme yok, FAIL. Repo visibility alani okunamazsa FAIL.
-5. Schema 6'ya cikildi; attestation oncesi schema-5 artifact'ler reuse adayi olmaz. Sayfalama/run-name/API-hata isi tamamlandi: 10x100 ust sinir, ayni SHA+dal icin 20 aday tarama siniri, API 403/429/timeout fail-closed.
+5. Schema 6'ya cikildi; attestation oncesi schema-5 artifact'ler reuse adayi olmaz. Sayfalama/run-name/API-hata isi tamamlandi: 10x100 ust sinir, artifact ureten kosu icin 20, artifact uretmeyen skipped kosu icin 30 ayrimli tarama siniri, API 403/429/timeout fail-closed.
 6. Private gecis plani: private Free'de environment/branch-protection/attestation yok; ayri reviewer deposu public ise kod sizintisi riski, private Free ise ayni yokluk; Pro environment/branch protection saglar ama attestation icin resmi belgeye gore Enterprise Cloud gerekir. 0 USD esdeger isolation `[CAPABILITY_GAP: private_zero_cost_review_isolation]`.
 
 ## v7.6 F-1..F-6 duzeltme ve karar olcumleri
-1. F-2/F-1: tarama artik yalniz bugunku `review-<sha>-<dal>` degil, PR `created_at` degerinden itibaren ayni dalin tum basarili review kosularini tarar. Basarili artifact-ureten run icin canli artifact yoksa `review_run_artifact_missing`, expired ise ayri `review_run_artifact_expired`; iki metinde de kurtarma `yeni SHA + yeni inceleme` yazar. Run/logun kendisi silinirse API'de gorunemeyecegi icin bu alt gap acik kalir.
-2. Ayni substantive fingerprint icin ikinci canli hukum (ayni ya da farkli verdict) `review_verdict_repeat` ile RED. Fingerprint degismisse yeniden inceleme mesru kabul edilir; onceki SHA+hukumler validator `history_out` uzerinden gate ciktisina basilir. Kapanis raporuna otomatik yazma yoktur; bu ve bosluk/yorumla fingerprint degistirip taze zar atma `[CAPABILITY_GAP: empty_change_verdict_shopping]` olarak aciktir.
+1. F-2/F-1: tarama artik yalniz bugunku `review-<sha>-<dal>` degil, PR `created_at` degerinden itibaren ayni dalin tum basarili review kosularini tarar. Basarili artifact-ureten run icin canli artifact yoksa `review_run_artifact_missing`, expired ise ayri `review_run_artifact_expired`; iki metinde de kurtarma `yeni PR ac` yazar: ayni PR icinde yeni SHA + gecerli inceleme eski silinmis/expired kaydi ortadan kaldirmaz; yalniz yeni PR `created_at` scan baslangicini ilerletir. Run/logun kendisi silinirse API'de gorunemeyecegi icin bu alt gap acik kalir.
+2. Ayni substantive fingerprint icin ikinci canli hukum (ayni ya da farkli verdict) `review_verdict_repeat` ile RED. Fingerprint degismisse yeniden inceleme mesru kabul edilir; onceki SHA+hukumler validator `history_out` uzerinden gate ciktisina basilir. Kapanis raporuna otomatik yazma yoktur; bu, bosluk/yorumla fingerprint degistirip taze zar atma ve ayni dal/icerik icin yeni PR acarak hukum gecmisini sifirlama `[CAPABILITY_GAP: empty_change_verdict_shopping]` olarak aciktir.
 3. F-3: resmi REST belgesi `created` parametresinin ISO8601/search-syntax araligi oldugunu ve filtreli sorgunun bile en cok 1000 sonuc dondurdugunu soyler (https://docs.github.com/en/rest/actions/workflow-runs ; https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax). `head_sha` bilincli kullanilmaz: workflow_run head_sha PR degil default-dal SHA'sidir. Query `created>=PR.created_at` ile daraltilir; 1000/sayfa eksigi yine fail-closed.
-4. F-4: expired ile silinmis ayrildi; fail-closed korunur, metin kurtarma yolunu soyler. F-5 karari: base retarget/tarih yeniden yazma halinde fail-closed bilincli birakildi; cunku artifact overwrite:false ve provenance base/merge-binding'i sessizce yok saymak guvenlik gerilemesi olur. Operator cikis yolu PR'i kapatip yeni PR/kararla acmak ya da ayri tasarim karari almaktir; `[CAPABILITY_GAP: base_retarget_lock]`. F-6 karari: created suzgeci + 20 aday capi API hacmini daraltir ama gercek GitHub zamanini olcmeden timeout riski UNVERIFIED kalir; gate 5 dk degistirilmedi.
-5. Hata-kodu testleri: her negatif vaka beklenen hata kodunu assert eder. 79 `err(errors,...)` cagrisinin her biri kopyada `False and err(...)` ile etkisizlestirildi; son sweep `SWEEP total=79 survived=0 killed=79`. `no-summary` satirlari mutantin self-test harness'ini erken rc=1 ile cokerttigi sert kill'lerdir.
+4. F-4: expired ile silinmis ayrildi; fail-closed korunur, metin kurtarma yolunu soyler. F-5 karari: base retarget/tarih yeniden yazma halinde fail-closed bilincli birakildi; cunku artifact overwrite:false ve provenance base/merge-binding'i sessizce yok saymak guvenlik gerilemesi olur. Operator cikis yolu PR'i kapatip yeni PR/kararla acmak ya da ayri tasarim karari almaktir; `[CAPABILITY_GAP: base_retarget_lock]`. F-6 karari: created suzgeci + 20 artifact-ureten/30 skipped aday capi API hacmini daraltir ama gercek GitHub zamanini olcmeden timeout riski UNVERIFIED kalir; gate 5 dk degistirilmedi. Worst-case scan cagri sayisi [ESTIMATED] kabaca 1 repo + 1 PR + <=10 run-liste sayfasi + <=50 jobs + <=20 artifact-listesi + <=20 artifact-zip + dogrudan artifact/source/compare cagrilari; seri `gh api` cagrisi 1-2 sn varsayimiyla 90-180 sn, artifact indirme boyutu ve GitHub gecikmesi UNVERIFIED. Bu nedenle 5 dk icin guvenli marj garantisi yoktur ama cap fail-closed durur.
+5. Hata-kodu testleri: her negatif vaka beklenen hata kodunu assert eder. 80 `err(errors,...)` cagrisinin her biri kopyada `False and err(...)` ile etkisizlestirildi; son sweep `SWEEP total=80 survived=0 killed=80`. `no-summary` satirlari mutantin self-test harness'ini erken rc=1 ile cokerttigi sert kill'lerdir.
 6. `workflow_runs` alaninin falsy bos obje olmasi `or []` ile maskeleniyordu; N110 bunu yakaladi, validator artik alani tur kontrolunden once oldugu gibi okur.
 
 ## Zorunlu 21 negatif senaryo eslemesi
@@ -64,8 +64,8 @@ Not: self-test exit kodu, beklenen negatifin dogru yakalandigini dogrulayan harn
 | 21 | mekanizmanin kendini onaylamasi | runner W1; provenance N25 | RED | harness diff Actions kaydini RED; bootstrap operatorde | selftest rc=0 | PASS |
 
 ## Test olcumleri (Linux, sahte API/saglayici/enjekte verifier)
-- `python3 scripts/review_provenance.py --self-test`: 137/137 PASS (attestation, dal-gecmisi scan, fingerprint anti-shopping, created suzgeci, history integrity, fork/artifact/self-hosted ve hata-kodu assertleri dahil).
-- Mutasyonlar: public-attestation/fork_pr/artifact_run/deny-self-hosted mutasyonlari onceki turde oldugu gibi dusuyor; yeni 79-cagri sweep `total=79 survived=0 killed=79`.
+- `python3 scripts/review_provenance.py --self-test`: 139/139 PASS (attestation, dal-gecmisi scan, fingerprint anti-shopping, created suzgeci, history integrity, skipped/uretken scan cap ayrimi, yeni-PR kurtarma metni, fork/artifact/self-hosted ve hata-kodu assertleri dahil).
+- Mutasyonlar: public-attestation/fork_pr/artifact_run/deny-self-hosted mutasyonlari onceki turde oldugu gibi dusuyor; yeni 80-cagri sweep `total=80 survived=0 killed=80`.
 - `python3 scripts/review_runner.py --self-test`: 81/81 PASS.
 - `python3 scripts/ci_gate.py --self-test`: 113/113 PASS.
 - `python3 scripts/review_closing.py --self-test`: 6/6 PASS.

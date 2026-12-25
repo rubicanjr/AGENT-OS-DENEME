@@ -312,20 +312,23 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                 rows += part; total = lrun.get("total_count", len(rows))
                 if type(total) is not int or len(rows) >= total: break
             if type(total) is not int or len(rows) != total: err(errors, "review_runs_page", "created-suzgecli review run listesi eksik/1000 ust sinirinda; fail-closed")
-        scanned, fpcounts, history = 0, {}, []
+        scanned, skipped_scanned, fpcounts, history = 0, 0, {}, []
         for x in rows:
             xid = x.get("id") if isinstance(x, dict) else None
             xsha, xbranch = run_sha_branch(x)
             if type(xid) is not int or xbranch != head_branch or not xsha: continue
-            scanned += 1
-            if scanned > 20: err(errors, "review_run_scan_cap", "ayni dal icin 20'den fazla aday; fail-closed"); break
             xexpected = "%s-review-%s" % (decision, xsha)
             xjobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, xid)).get("jobs", [])
             steps = next((j for j in xjobs if isinstance(j, dict) and j.get("name") == "review"), {}).get("steps")
             if not isinstance(steps, list): err(errors, "review_steps", "review job adimlari okunamadi"); continue
             if len(st := [q for q in steps if isinstance(q, dict) and q.get("name") == "artifact kapanis kimliklerini logla"]) != 1: err(errors, "review_steps", "artifact kapanis adimi eksik/tekrarli"); continue
-            if st[0].get("conclusion") == "skipped": continue  # mesru skip/reuse: artifact uretmez
+            if st[0].get("conclusion") == "skipped":
+                skipped_scanned += 1
+                if skipped_scanned > 30: err(errors, "review_run_skipped_scan_cap", "ayni dal icin 30'dan fazla artifact uretmeyen skipped aday; fail-closed"); break
+                continue  # mesru skip/reuse: artifact uretmez; uretim cap'ine sayilmaz
             if st[0].get("conclusion") != "success": err(errors, "review_steps", "artifact kapanis adimi success degil"); continue
+            scanned += 1
+            if scanned > 20: err(errors, "review_run_scan_cap", "ayni dal icin 20'den fazla artifact ureten aday; fail-closed"); break
             for attempt in range(1, x.get("run_attempt") if type(x.get("run_attempt")) is int else 1):
                 aj = fetch_json("repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100" % (repo, xid, attempt)).get("jobs", [])
                 if any(isinstance(j, dict) and j.get("name") == "review" and j.get("conclusion") == "success" for j in aj):
@@ -337,10 +340,10 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             live = [a for a in matching if a.get("expired") is False]
             expired = [a for a in matching if a.get("expired") is True]
             if expired and not live:
-                err(errors, "review_run_artifact_expired", "basarili artifact-ureten review run artifact'i expired; kurtarma: yeni SHA + yeni inceleme")
+                err(errors, "review_run_artifact_expired", "basarili artifact-ureten review run artifact'i expired; bu PR kilitli, kurtarma: yeni PR ac")
                 continue
             if not live:
-                err(errors, "review_run_artifact_missing", "basarili artifact-ureten review run icin canli artifact yok (silinmis); kurtarma: yeni SHA + yeni inceleme")
+                err(errors, "review_run_artifact_missing", "basarili artifact-ureten review run icin canli artifact yok (silinmis); bu PR kilitli, kurtarma: yeni PR ac")
                 continue
             cand = sorted(live, key=lambda a: int(a.get("id") or 0))[0]
             cz = fetch_bytes("repos/%s/actions/artifacts/%d/zip" % (repo, int(cand.get("id") or 0)))
@@ -451,7 +454,7 @@ def self_test():
 
     api_counts = {}
 
-    def check(name, mut=None, want=0, wantcode=None):
+    def check(name, mut=None, want=0, wantcode=None, wanttext=None):
         r = json.loads(json.dumps(rec)); kw = {}
         def mutprov(fn):
             inn = json.loads(json.dumps(inside)); fn(inn)
@@ -580,6 +583,11 @@ def self_test():
         elif mut == "direct_digest_api": kw["artx"] = dict(art, digest="sha256:" + "1" * 64); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
         elif mut == "direct_size": kw["artx"] = dict(art, size_in_bytes=0); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
         elif mut == "direct_name": kw["artx"] = dict(art, name="baska"); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+        elif mut in ("skipped_scan_20", "skipped_scan_31"):
+            n = 20 if mut == "skipped_scan_20" else 31
+            rows, xj = [xrun(100 + i, hsha="%040x" % (i + 1)) for i in range(n)] + [xrun(42)], {42: xjob("success")}
+            for i in range(n): xj[100 + i] = xjob("skipped")
+            kw["runsx"] = {"total_count": n + 1, "workflow_runs": rows}; kw["xjobsx"] = xj; kw["xartsx"] = {42: {"total_count": 1, "artifacts": [art]}}
         elif mut == "scan_cap":
             rows, xj, xa, zb = [], {}, {}, {}
             for i in range(21):
@@ -646,6 +654,7 @@ def self_test():
         api_counts[name + "|att"] = sorted(attcalls)
         ok = bool(got) if want else not got
         if wantcode is not None: ok = ok and any(kod == wantcode for kod, _ in got)
+        if wanttext is not None: ok = ok and any(wanttext in detay for _, detay in got)
         print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))
         if not ok: failures.append(name)
 
@@ -699,11 +708,13 @@ def self_test():
     check("N37 review run adi head SHA tasimiyor -> FAIL", "run_name", 1, "run_name_sha")
     check("N38 ikinci sayfadaki adayin artifact'i silinmis -> FAIL", "page2_missing", 1, "review_run_artifact_missing")
     check("P12 ikinci sayfadaki adayin artifact'i canli -> PASS", "page2_clean")
-    check("N56 ayni dalda onceki SHA artifact'i silinmis -> FAIL (kurtarma metni yeni SHA)", "branch_deleted_old", 1, "review_run_artifact_missing")
-    check("N57 ayni dalda onceki SHA artifact'i expired -> FAIL (silinmeden ayri kod)", "branch_expired_old", 1, "review_run_artifact_expired")
+    check("N56 ayni dalda onceki SHA artifact'i silinmis -> FAIL (kurtarma metni yeni PR)", "branch_deleted_old", 1, "review_run_artifact_missing", "yeni PR")
+    check("N57 eski expired artifact + yeni SHA -> FAIL (kurtarma metni yeni PR)", "branch_expired_old", 1, "review_run_artifact_expired", "yeni PR")
     check("P22 fingerprint degisti: onceki YUKSEK=1 canli olsa bile yeni inceleme mesru -> PASS", "branch_prior_live")
     check("N58 ayni fingerprint icin ikinci ayni hukum -> FAIL", "repeat_same_verdict", 1, "review_verdict_repeat")
     check("N59 ayni fingerprint icin farkli hukum -> FAIL", "repeat_diff_verdict", 1, "review_verdict_repeat")
+    check("P25 20 skipped + 1 gecerli artifact ureten kosu -> PASS", "skipped_scan_20")
+    check("N116 31 skipped artifact uretmeyen kosu -> FAIL", "skipped_scan_31", 1, "review_run_skipped_scan_cap")
     for nm, mut, code in (
         ("N60 artifact_id pozitif int degil", "bad_artifact_id", "artifact_id"),
         ("N61 artifact_digest bicimi gecersiz", "bad_artifact_digest", "artifact_digest"),
@@ -821,7 +832,7 @@ def self_test():
                         ("P21 gate job attestation okuma izni contents/actions/attestations read ile sinirli", all(x in gatejob for x in ("attestations: read", "contents: read", "actions: read")))):
         print(("[OK]   " if cond else "[FAIL] ") + label)
         if not cond: failures.append(label.split()[0])
-    total = 137
+    total = 139
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
