@@ -1,6 +1,6 @@
 # D-281 RAPOR — review provenance v7.6 (dal-gecmisi taramasi + mutasyon sweep)
 
-Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact'inin provenance'ini mekanik dogrulamak. v7.5 attestation'i TEK dayanak yapmaz: taban run/artifact/digest/head_sha API zinciri korunur, public repoda attestation zorunlu ek katmandir. Actions kaydi golge moddadur; korunan yolu tek basina acmaz. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
+Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact'inin provenance'ini mekanik dogrulamak. v7.6 attestation'i TEK dayanak yapmaz: taban run/artifact/digest/head_sha API zinciri korunur, public repoda attestation zorunlu ek katmandir. Actions kaydi golge moddadur; korunan yolu tek basina acmaz. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
 
 ## Dosya tablosu (satir / sha256-ilk16 / yol)
 | satir | sha256 | yol |
