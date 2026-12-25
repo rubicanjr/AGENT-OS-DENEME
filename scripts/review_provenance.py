@@ -187,10 +187,21 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             cfs = cmpres.get("files") or []
             if len(cfs) >= 300: err(errors, "compare_files", "compare dosya listesi eksik olabilir")
             expected = []
+            wf_block, reg_blocked = False, False
             for f in cfs:
                 if isinstance(f, dict) and isinstance(f.get("filename"), str):
-                    expected.append(f["filename"])
+                    fn = f["filename"]
+                    expected.append(fn)
                     if isinstance(f.get("previous_filename"), str) and f.get("previous_filename") != f.get("filename"): expected.append(f["previous_filename"])
+                    if fn.startswith(".github/workflows/") or fn in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1"): wf_block = True
+                    if fn == "scripts/ci_regression.txt":
+                        patch = f.get("patch")
+                        if not isinstance(patch, str): reg_blocked = True
+                        else:
+                            removed = [l for l in patch.splitlines() if l.startswith("-") and not l.startswith("---")]
+                            if removed: reg_blocked = True
+            if wf_block: err(errors, "harness_diff", "reviewed_sha'da workflow/ci_verify icerigi base'den farkli; Actions-kokenli kayit gecersiz (claude/deepseek/human yolu)")
+            if reg_blocked: err(errors, "regression_diff", "regresyon listesi salt-ekleme degil ya da patch alani yok; Actions-kokenli kayit gecersiz")
             closing = [x.get("path") for x in cpol if isinstance(x, dict) and x.get("mode") == "kapanis_yolu" and isinstance(x.get("path"), str)]
             if sorted(set(expected)) != sorted(set(covered + closing)): err(errors, "part_coverage", "parca/kapanis yollari degisen tum yollari kapsamiyor")
         prn = inside.get("pr_number")
@@ -254,7 +265,7 @@ def self_test():
     art = {"id": 11, "workflow_run": {"id": 42}, "expired": False, "digest": digest, "size_in_bytes": len(zdata), "name": inside["artifact_name"]}
     prcur = {"state": "open", "number": 99, "head": {"sha": newhead, "ref": branch, "repo": {"full_name": repo}}, "base": {"sha": newbase, "ref": "master"}}
 
-    def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs):
+    def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs, cmpx=None):
         listingx = {"total_count": 1, "artifacts": [artx]} if listingx is None else listingx
         pullsx = [prcur] if pullsx is None else pullsx
         def fj(path):
@@ -272,7 +283,7 @@ def self_test():
                 return {"event": "pull_request", "path": VERIFY_WORKFLOW, "status": "completed", "conclusion": "success"}
             if path.endswith("/commits/" + sha + "/pulls"): return pullsx
             if path.endswith("/pulls/99"): return prx
-            if "/compare/" + base + "..." + sha in path: return {"files":[{"filename":"x"}]}
+            if "/compare/" + base + "..." + sha in path: return cmpx if cmpx is not None else {"files":[{"filename":"x"}]}
             raise AssertionError(path)
         return fj, lambda path: zdatax
 
@@ -345,6 +356,18 @@ def self_test():
         elif mut == "partsum": mutprov(lambda inn: inn["parts"][0].__setitem__("yuksek", 1))
         elif mut == "ambiguous": kw["pullsx"] = [prcur, dict(prcur, number=100)]
         elif mut == "paged": kw["listingx"] = {"total_count": 101, "artifacts": [art]}
+        elif mut == "wf_diff":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
+        elif mut == "reg_del":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "patch": "@@ -1,2 +1,1 @@\n-modulA 5\n modulB 3"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
+        elif mut == "reg_add":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "patch": "@@ -1,1 +1,2 @@\n modulA 5\n+modulB 3"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
+        elif mut == "reg_nopatch":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
         repbodyx = kw.pop("reportx", report)
         fj, fb = fake(**kw)
         rp = repbodyx + (b"x" if mut == "report" else b"")
@@ -383,7 +406,11 @@ def self_test():
     check("N19 kaynak verify baska PR ile bagli -> FAIL", "source_pr_mismatch", 1)
     check("N23 reviewer_model review json/provenance farkli -> FAIL", "model_record", 1)
     check("N24 reviewer_model rapor/provenance farkli -> FAIL", "model_report", 1)
-    total = 30
+    check("N25 workflow degisikligi iceren kayit -> FAIL (harness_diff)", "wf_diff", 1)
+    check("N26 regresyondan satir silen kayit -> FAIL", "reg_del", 1)
+    check("P8 regresyona salt-ekleme degisikligi -> PASS", "reg_add")
+    check("N27 regresyon patch alani yoksa fail-closed -> FAIL", "reg_nopatch", 1)
+    total = 34
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
