@@ -336,7 +336,7 @@ def check_record(r, root, base, head, num, line, run_check, base_branch="", bran
           any(isinstance(j, dict) and j.get("name") == "gate" and j.get("conclusion") == "success" for j in (info.get("jobs") or [])))
 
 
-def actions_review_errors(rv, rep, num, sha, branch):
+def actions_review_errors(rv, rep, num, sha, branch, history_out=None):
     """reviewer=github-actions icin artifact provenance olcumu; validator master ile birlikte kopyalanir, yoksa fail-closed."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_provenance.py")
     if not os.path.exists(path): return [("validator_yok", "scripts/review_provenance.py")]
@@ -345,7 +345,7 @@ def actions_review_errors(rv, rep, num, sha, branch):
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         if not repo: return [("repo_yok", "GITHUB_REPOSITORY")]
-        return mod.validate(rv, rep, repo, "D-" + num, sha, branch)
+        return mod.validate(rv, rep, repo, "D-" + num, sha, branch, history_out=history_out)
     except Exception as e:
         return [("validator_hatasi", type(e).__name__)]
 
@@ -435,7 +435,9 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
     r.chk("review'dan sonra yalniz kapanis yollari degisti; aksi halde DELTA REVIEW gerekli (ihlal=%s)"
           % ("?" if extra is None else len(extra)), extra == [])
     if who == "github-actions":
-        perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch)
+        hist = []
+        perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch, history_out=hist)
+        for note in hist[:10]: r.say("  onceki review hükmü: " + note)
         for kod, detay in perrs[:6]: r.say("  provenance hatasi %s: %s" % (kod, detay))
         r.chk("github-actions review provenance: run/artifact/rapor baytlari ve head_sha zinciri API'den dogrulandi (hata=%d)" % len(perrs), not perrs)
 
