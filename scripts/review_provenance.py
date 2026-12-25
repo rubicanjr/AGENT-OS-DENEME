@@ -379,7 +379,7 @@ def self_test():
 
     api_counts = {}
 
-    def check(name, mut=None, want=0):
+    def check(name, mut=None, want=0, wantcode=None):
         r = json.loads(json.dumps(rec)); kw = {}
         def mutprov(fn):
             inn = json.loads(json.dumps(inside)); fn(inn)
@@ -396,7 +396,8 @@ def self_test():
             r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
         if mut == "run_event": kw["runx"] = dict(run, event="workflow_dispatch")
         elif mut == "run_name": kw["runx"] = dict(run, name="review", display_title="review")
-        elif mut == "artifact_run": kw["artx"] = dict(art, workflow_run={"id": 43}); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+        elif mut == "artifact_run":
+            kw["artx"] = dict(art, workflow_run={"id": 43}); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}; kw["trusted_ids"] = (42, 43)
         elif mut == "tamper_zip": kw["zdatax"] = zdata[:-1] + b"0"
         elif mut == "api503": kw["failrun"] = True
         elif mut == "source_sha": kw["srcx"] = dict(src, head_sha="0" * 40)
@@ -432,6 +433,7 @@ def self_test():
         elif mut == "coverage": mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["y"]))
         elif mut == "partsum": mutprov(lambda inn: inn["parts"][0].__setitem__("yuksek", 1))
         elif mut == "ambiguous": kw["pullsx"] = [prcur, dict(prcur, number=100)]
+        elif mut == "fork_pr": kw["prx"] = dict(prcur, head=dict(prcur["head"], repo={"full_name": "baska/r"}))
         elif mut == "paged": kw["listingx"] = {"total_count": 101, "artifacts": [art]}
         elif mut in ("run_missing", "run_skip", "run_has_artifact", "run_expired", "rerun_after_success", "rerun_after_failure"):
             kw["runsx"] = {"total_count": 1, "workflow_runs": [xrun(77, 2 if mut.startswith("rerun") else 1)]}; kw["xjobsx"] = {77: xjob("skipped" if mut == "run_skip" else "success")}
@@ -494,12 +496,13 @@ def self_test():
         api_counts[name] = sum(1 for x in calls if "/actions/workflows/review.yml/runs?" in x)
         api_counts[name + "|att"] = sorted(attcalls)
         ok = bool(got) if want else not got
+        if wantcode is not None: ok = ok and any(kod == wantcode for kod, _ in got)
         print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))
         if not ok: failures.append(name)
 
     check("P1 inceleme sonrasi kapanis/master merge: current head/base degisti -> PASS")
     check("N1 workflow_dispatch run -> FAIL", "run_event", 1)
-    check("N2 artifact baska run -> FAIL", "artifact_run", 1)
+    check("N2 artifact baska run -> FAIL (hata kodu artifact_run)", "artifact_run", 1, "artifact_run")
     check("N3 zip digest degisti -> FAIL", "tamper_zip", 1)
     check("N4 committed rapor artifact baytlarindan farkli -> FAIL", "report", 1)
     check("N5 API 503 -> FAIL closed", "api503", 1)
@@ -509,6 +512,7 @@ def self_test():
     check("N12 provenance kanit listesi eksik -> FAIL", "kanit", 1)
     check("N13 context_policy truncated=true -> FAIL", "cpol", 1)
     check("N9 commit'ten tek acik PR bulunamadi -> FAIL", "ambiguous", 1)
+    check("N54 fork PR provenance -> FAIL (hata kodu fork_pr)", "fork_pr", 1, "fork_pr")
     check("P5 guvenilmeyen ayni-ad artifact sonra -> yok sayilip PASS", "fake_after")
     check("N7 guvenilmeyen ayni-ad artifact tek basina -> FAIL", "fake_solo", 1)
     check("N16 daha eski guvenilir artifact varken sonraki secilirse -> FAIL", "trusted_before", 1)
@@ -573,7 +577,7 @@ def self_test():
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
     ok = gh_attestation_verify("x.bin", "o/r", arun) is None
     vcmd = next((c for c in cap if c[:2] != ["gh", "--version"]), [])
-    ok = ok and "--signer-workflow" in vcmd and "o/r/.github/workflows/review.yml" in vcmd and "refs/heads/master" in vcmd
+    ok = ok and "--signer-workflow" in vcmd and "o/r/.github/workflows/review.yml" in vcmd and "refs/heads/master" in vcmd and "--deny-self-hosted-runners" in vcmd
     print(("[OK]   " if ok else "[FAIL] ") + "P16 enjekte verifier: repo+review.yml+refs/heads/master+digest politikasi")
     if not ok: failures.append("P16")
     bad = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"")
@@ -584,17 +588,22 @@ def self_test():
         out = b"gh version 2.101.0\n" if cmd[:2] == ["gh", "--version"] else b"[{}]"
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
     ok = gh_attestation_verify("x.bin", "o/r", oldgh) is not None
-    print(("[OK]   " if ok else "[FAIL] ") + "N54 gh cli <2.102.0 -> FAIL (signer/ref CVE)")
-    if not ok: failures.append("N54")
+    print(("[OK]   " if ok else "[FAIL] ") + "N55 gh cli <2.102.0 -> FAIL (signer/ref CVE)")
+    if not ok: failures.append("N55")
     wfpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows", "review.yml")
+    vfpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows", "verify.yml")
     wfy = open(wfpath, encoding="utf-8").read() if os.path.exists(wfpath) else ""
+    vfy = open(vfpath, encoding="utf-8").read() if os.path.exists(vfpath) else ""
+    gm = re.search(r"(?ms)^  gate:\n(.*?)(?=^  [A-Za-z_])", vfy)
+    gatejob = gm.group(1) if gm else ""
     for label, cond in (("P17 review job environment: review ve deployment secret ayrimi icin hazir", "environment: review" in wfy),
                         ("P18 attestation action tam SHA pinli ve iki dosya icin var", wfy.count("actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6") == 2),
                         ("P19 attestation izinleri job duzeyinde asgari bicimde var", "id-token: write" in wfy and "attestations: write" in wfy),
-                        ("P20 workflow genel permissions bos; yetki job duzeyinde", "permissions: {}" in wfy)):
+                        ("P20 workflow genel permissions bos; yetki job duzeyinde", "permissions: {}" in wfy),
+                        ("P21 gate job attestation okuma izni contents/actions/attestations read ile sinirli", all(x in gatejob for x in ("attestations: read", "contents: read", "actions: read")))):
         print(("[OK]   " if cond else "[FAIL] ") + label)
         if not cond: failures.append(label.split()[0])
-    total = 72
+    total = 74
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

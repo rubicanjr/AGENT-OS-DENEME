@@ -6,24 +6,24 @@ Hedef: guvenilir master `review` workflow'unda uretilen bagimsiz review artifact
 | satir | sha256 | yol |
 |---|---|---|
 | 70 | 91c49ada248d8c5e | .github/workflows/review.yml |
-| 111 | d022fb8eebd7b267 | .github/workflows/verify.yml |
+| 115 | e47edb2c2ecde3a1 | .github/workflows/verify.yml |
 | 1518 | 0731adf1576114e3 | scripts/review_runner.py |
-| 603 | 32d01b8626b8dcdb | scripts/review_provenance.py |
+| 612 | cccdf0b29b0e142c | scripts/review_provenance.py |
 | 163 | d70ca4906ae6a4b7 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
 | 1068 | 578c82defa2123c3 | scripts/ci_gate.py |
 | 89 | 65abb82dd5986f98 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 12 | fe60059f5558c443 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 75 | 56441ee3f5f549d1 | superagent/03_briefs/D-281_BRIEF.md |
+| 77 | c331dce5ed749b6a | superagent/03_briefs/D-281_BRIEF.md |
 | 40 | 015ee918ba5f68a1 | superagent/03_briefs/D-281_allowlist.json |
-| 17 | e7c6e7759ba501e1 | superagent/04_docs_memory_context/qa_reports/D-281.json |
+| 17 | 3921eaefd7c48d09 | superagent/04_docs_memory_context/qa_reports/D-281.json |
 | 365 | e9ca9ae067f541b7 | superagent/00_charter/DECISION_LOG.md |
 
 ## v7.5 uygulanan degisiklikler
 1. Master `56b7d3e` merge edildi; DECISION_LOG'da D-281 + D-277/D-277b satirlarinin ucu de korunarak cakisik blok cozuldu. Rebase yok.
 2. `review` job'u `environment: review` altina alindi; workflow genel `permissions: {}`, job izinleri yalniz `contents/actions/id-token/attestations`. Secret degerleri repo secret'i degil environment secret olmali; olculemeyen GitHub ayari UNVERIFIED.
-3. `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` (v4.2.2) `review.md` ve `provenance.json` icin ayri attestation uretir. Validator `gh attestation verify` cagrisinda repo, signer workflow `.github/workflows/review.yml`, `refs/heads/master`, digest ve GitHub-hosted runner politikasini uygular; signer-workflow/source-ref CVE duzeltmesi icin gh>=2.102.0 sart, enjekte edilebilir runner ile offline test edildi.
+3. `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` (v4.2.2) `review.md` ve `provenance.json` icin ayri attestation uretir. Validator `gh attestation verify` cagrisinda repo, signer workflow `.github/workflows/review.yml`, `refs/heads/master`, digest ve GitHub-hosted runner politikasini uygular; signer-workflow/source-ref CVE duzeltmesi icin gh>=2.102.0 sart. ubuntu-24.04 runner-images main olcumu image 20261129.29.1 / GitHub CLI 2.106.0 (https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md); rolling image duserse validator fail-closed; bypass yok, cert-identity-exact alternatifi ancak ayri guvenlik review ile degerlendirilir. Attestation API public kaynakta auth'suz okunabilir ama fine-grained tokenla `attestations:read` gerekir (https://docs.github.com/en/rest/repos/attestations); gate job'una acik `attestations: read` eklendi. Enjekte edilebilir runner ile offline test edildi.
 4. Mod secimi PR/kayitta degil trusted master validatorindedir: `private=false` ise attestation zorunlu; yoksa RED. `private=true` ise sessiz gevseme yok, FAIL. Repo visibility alani okunamazsa FAIL.
 5. Schema 6'ya cikildi; attestation oncesi schema-5 artifact'ler reuse adayi olmaz. Sayfalama/run-name/API-hata isi tamamlandi: 10x100 ust sinir, ayni SHA+dal icin 20 aday tarama siniri, API 403/429/timeout fail-closed.
 6. Private gecis plani: private Free'de environment/branch-protection/attestation yok; ayri reviewer deposu public ise kod sizintisi riski, private Free ise ayni yokluk; Pro environment/branch protection saglar ama attestation icin resmi belgeye gore Enterprise Cloud gerekir. 0 USD esdeger isolation `[CAPABILITY_GAP: private_zero_cost_review_isolation]`.
@@ -56,8 +56,8 @@ Not: self-test exit kodu, beklenen negatifin dogru yakalandigini dogrulayan harn
 | 21 | mekanizmanin kendini onaylamasi | runner W1; provenance N25 | RED | harness diff Actions kaydini RED; bootstrap operatorde | selftest rc=0 | PASS |
 
 ## Test olcumleri (Linux, sahte API/saglayici/enjekte verifier)
-- `python3 scripts/review_provenance.py --self-test`: 72/72 PASS (attestation, gh>=2.102.0, pagination, private fail-closed, repo/PR/base/branch/SHA kapsam negatifleri dahil).
-- Attestation mutasyonu: public-attestation kontrolu kaldirilinca `SELFTEST FAIL (67/72)`, rc=1; N43-N46 ve P15 yakalanamadi.
+- `python3 scripts/review_provenance.py --self-test`: 74/74 PASS (attestation, gh>=2.102.0, fork_pr/artifact_run/deny-self-hosted mutasyonlari, pagination, private fail-closed, repo/PR/base/branch/SHA kapsam negatifleri dahil).
+- Mutasyonlar: public-attestation kontrolu kaldirilinca rc=1 `SELFTEST FAIL (69/74)`; fork_pr, artifact_run ve `--deny-self-hosted-runners` mutasyonlarinin her biri rc=1 `SELFTEST FAIL (73/74)` ve ilgili tek testi dusurdu.
 - `python3 scripts/review_runner.py --self-test`: 81/81 PASS.
 - `python3 scripts/ci_gate.py --self-test`: 113/113 PASS.
 - `python3 scripts/review_closing.py --self-test`: 6/6 PASS.

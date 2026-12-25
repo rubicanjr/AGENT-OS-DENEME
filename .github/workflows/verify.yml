@@ -50,6 +50,10 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci_verify.ps1; exit $LASTEXITCODE
   gate:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
