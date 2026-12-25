@@ -420,8 +420,10 @@ def call_reviewer(url, key, payload, timeout=TIMEOUT, retries=RETRIES, budget=BU
             try: ebody = e.read(2048) if hasattr(e, "read") else b""
             except (OSError, ValueError): ebody = b""
             kota = b"insufficient" in ebody.lower() or b"quota" in ebody.lower() or b"daily free limit" in ebody.lower()
-            last = ReviewError("quota_exhausted" if (kota or e.code in (401, 402, 403)) else "http_%d" % e.code)
+            err = ReviewError("quota_exhausted" if (kota or e.code in (401, 402, 403)) else "http_%d" % e.code)
             retry_after = retry_after_seconds(e.headers)
+            err.retry_after = retry_after
+            last = err
             reason = "http_%d" % e.code
             print("REVIEW_ATTEMPT label=%s attempt=%d result=fail elapsed=%d reason=%s" % (label, attempt + 1, int(clock() - started), reason), flush=True)
             if 300 <= e.code < 400 or e.code not in (429, 500, 502, 503, 504): break
@@ -444,15 +446,25 @@ def call_reviewer_failover(providers, payload_for, budget, label="review", clock
     if len(providers) == 1:
         url, keyx, model = providers[0]
         return call_reviewer(url, keyx, payload_for(model), budget=budget, label=label, clock=clock, sleeper=sleeper, allowed_hosts=allowed_hosts or ALLOWED_HOSTS), 0
-    deadline, last = clock() + budget, None
-    disabled = shared if shared is not None else set()
+    deadline, last, disabled = clock() + budget, None, shared if shared is not None else set()
+    not_before, failures, attempts = [0.0] * len(providers), [0] * len(providers), [0] * len(providers)
     while clock() < deadline:
+        active = [pi for pi in range(len(providers)) if pi not in disabled and attempts[pi] < RETRIES]
+        if not active:
+            if any(attempts[pi] >= RETRIES for pi in range(len(providers)) if pi not in disabled): last = ReviewError("reviewer deneme siniri doldu")
+            break
         tried = False
+        waiting = []
         for pi, (url, keyx, model) in enumerate(providers):
-            if pi in disabled: continue
-            remain = deadline - clock()
+            if pi in disabled or attempts[pi] >= RETRIES: continue
+            now = clock()
+            if not_before[pi] > now:
+                waiting.append(not_before[pi] - now)
+                continue
+            remain = deadline - now
             if remain <= 0: break
             tried = True
+            attempts[pi] += 1
             try:
                 got = call_reviewer(url, keyx, payload_for(model), budget=min(BUDGET, max(1, int(remain))), retries=1,
                                     label="%s-s%d" % (label, pi + 1), clock=clock, sleeper=sleeper, allowed_hosts=allowed_hosts or ALLOWED_HOSTS)
@@ -462,10 +474,22 @@ def call_reviewer_failover(providers, payload_for, budget, label="review", clock
                 if str(x) in ("quota_exhausted", "http_401", "http_402", "http_403"):
                     disabled.add(pi)
                     print("REVIEW_PROVIDER_DISABLED label=%s provider=%d reason=%s" % (label, pi + 1, x), flush=True)
-        if not tried or len(disabled) == len(providers): break
-        remain = deadline - clock()
-        if remain <= 2: break
-        sleeper(min(2, remain - 1))
+                    continue
+                failures[pi] += 1
+                retry_after = getattr(x, "retry_after", None)
+                pause = retry_after if retry_after is not None else (60 if failures[pi] == 1 else 180)
+                pause = max(1, min(MAX_RETRY_PAUSE, pause))
+                not_before[pi] = clock() + pause
+                print("REVIEW_PROVIDER_WAIT label=%s provider=%d pause=%d reason=%s" % (label, pi + 1, int(pause), safe_reason(x, keyx)), flush=True)
+        if waiting and not tried:
+            wait = min(waiting)
+            if clock() + wait >= deadline:
+                last = ReviewError("reviewer bekleme butceye sigmiyor (en erken %d sn)" % int(wait + 0.999))
+                break
+            print("REVIEW_PROVIDER_WAIT_ALL label=%s pause=%d" % (label, int(wait + 0.999)), flush=True)
+            sleeper(wait)
+            continue
+        if not tried and not waiting: break
     raise last or ReviewError("tum reviewer saglayicilari dustu ya da butce doldu")
 
 
@@ -596,7 +620,7 @@ def cross_part_manifest(cwd, base, head, files, parts, policies):
     lines = ["PARCA_HARITASI:"]
     for part in parts: lines.append("parca %d: %s" % (part["index"], json.dumps(part["paths"], ensure_ascii=False)))
     closing = [x["path"] for x in policies if x.get("mode") == "kapanis_yolu"]
-    if closing: lines.append("KAPANIS_YOLLARI_MODELE_GONDERILMEDI: " + json.dumps(closing, ensure_ascii=False))
+    if closing: lines.append("KAPANIS_YOLLARI_MODELE_GONDERILMEDI (kapanis kayitlari olduklari icin kasten disarida birakildi; review sonrasi degisimleri mekanik gate/provenance ile dogrulanir): " + json.dumps(closing, ensure_ascii=False))
     lines.append("DEGISEN_IMZA_OZETI (diger parcalar dahil):")
     for path in files:
         if path in closing: continue
@@ -1106,8 +1130,8 @@ def self_test():
         except ReviewError as x: ok = "bos metin" in str(x) and "completion_tokens=123" in str(x)
         print(("[OK]   " if ok else "[FAIL] ") + "V11 reasoning-only/bos metin nedeni usage ile loglanir")
         if not ok: failures.append("V11")
-        closed_parts, closed_pol = build_context_parts(tmp, db, dh, "D-999")
-        ok = closed_parts == [] and any(x.get("mode") == "kapanis_yolu" and x.get("sent_to_model") is False for x in closed_pol)
+        closed_parts, closed_pol = build_context_parts(tmp, db, dh, "D-999"); man = cross_part_manifest(tmp, db, dh, changed_files(tmp, db, dh), closed_parts, closed_pol)
+        ok = closed_parts == [] and any(x.get("mode") == "kapanis_yolu" and x.get("sent_to_model") is False for x in closed_pol) and b"kasten disarida birakildi" in man and b"bulgu sayma" not in man.lower()
         print(("[OK]   " if ok else "[FAIL] ") + "V12 kapanis yollari modele gonderilmez ama coverage'da acik")
         if not ok: failures.append("V12")
         contract = gate_contract(".")
@@ -1284,7 +1308,8 @@ def self_test():
     finally: shutil.rmtree(tmp2)
 
     # F-testleri: iki bagimsiz yerel sunucu, auth basligi yakalama
-    cap = {"s1": [], "s2": [], "s1hits": 0}
+    cap = {"s1": [], "s2": [], "s1hits": 0, "paths": []}
+    state = {}
     class H2(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_POST(self):
@@ -1292,7 +1317,14 @@ def self_test():
             auth = self.headers.get("Authorization", "")
             which = "s1" if self.server.server_port == srvA.server_port else "s2"
             cap[which].append(auth)
+            cap["paths"].append((which, self.path))
             if which == "s1": cap["s1hits"] += 1
+            if self.path in ("/retryafter", "/flakyretry") or self.path.startswith("/flaky503"):
+                key = (which, self.path); state[key] = state.get(key, 0) + 1
+                if self.path == "/retryafter" or state[key] == 1:
+                    self.send_response(503 if self.path.startswith("/flaky503") else 429)
+                    if not self.path.startswith("/flaky503"): self.send_header("Retry-After", "60")
+                    self.end_headers(); return
             if self.path == "/down":
                 self.send_response(503); self.end_headers(); return
             if self.path == "/unauth":
@@ -1437,6 +1469,23 @@ def self_test():
     except ReviewError: ok = False
     print(("[OK]   " if ok else "[FAIL] ") + "F11 akis-ortasi upstream hata nesnesi failover'a duser")
     if not ok: failures.append("F11")
+    def ftest(name, provs, budget, ws=None, wp=None, wy=None, we=None):
+        now = [0.0]; sleeps = []; mark = len(cap["paths"])
+        clk = lambda: now[0]
+        slp = lambda x: (sleeps.append(x), now.__setitem__(0, now[0] + x))
+        try:
+            got, pi = call_reviewer_failover(provs, pf, budget=budget, label=name.split()[0].lower(), clock=clk, sleeper=slp, allowed_hosts=ah)
+            yol = [x[0] for x in cap["paths"][mark:]]
+            ok = we is None and got == "yedek yanit" and (wp is None or pi == wp) and (ws is None or sleeps == ws) and (wy is None or yol == wy)
+        except ReviewError as x:
+            ok = we is not None and we in str(x) and (ws is None or sleeps == ws)
+        print(("[OK]   " if ok else "[FAIL] ") + name)
+        if not ok: failures.append(name.split()[0])
+    ftest("F12 iki saglayicida Retry-After=60: hemen yedek, sonra 60 sn bekleme", [(rootA + "/flakyretry", "KEY-PRIMARY", "model-a"), (rootB + "/flakyretry", "KEY-FALLBACK", "model-b")], 125, ws=[60], wp=0, wy=["s1", "s2", "s1"])
+    ftest("F13 bir saglayici beklerken uygun digeri HEMEN kosar", [(rootA + "/retryafter", "KEY-PRIMARY", "model-a"), (rootB + "/ok", "KEY-FALLBACK", "model-b")], 20, ws=[], wp=1, wy=["s1", "s2"])
+    ftest("F14 Retry-After yoksa 60/180 artan backoff uygulanir", [(rootA + "/ratelimited", "KEY-PRIMARY", "model-a"), (rootB + "/ratelimited", "KEY-FALLBACK", "model-b")], 500, ws=[60, 180], we="deneme siniri")
+    ftest("F15 bekleme butceye sigmiyorsa anlamli FAIL, butce asilmaz", [(rootA + "/retryafter", "KEY-PRIMARY", "model-a"), (rootB + "/retryafter", "KEY-FALLBACK", "model-b")], 50, ws=[], we="butceye sigmiyor")
+    ftest("F16 gunluk limit kosu boyu kapali; 503 yedekte backoff sonrasi basari", [(rootA + "/dailylimit", "KEY-PRIMARY", "model-a"), (rootB + "/flaky503f16", "KEY-FALLBACK", "model-b")], 125, ws=[60], wp=1, wy=["s1", "s2", "s2"])
     # G1: runner'in okudugu her REVIEWER_* adi review.yml env'inde var
     import re as _re
     own = open(os.path.abspath(__file__), encoding="utf-8").read() if "__file__" in dir() else ""
@@ -1460,7 +1509,7 @@ def self_test():
     srvA.shutdown(); srvB.shutdown()
 
     srv.shutdown()
-    total = 76
+    total = 81
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
