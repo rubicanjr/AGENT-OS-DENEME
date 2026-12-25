@@ -20,7 +20,7 @@
   "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, environment secret ayrimi ve public attestation ek katmani, urun davranisi degismez",
   "limits": {
     "scripts/review_runner.py": 1520,
-    "scripts/review_provenance.py": 620,
+    "scripts/review_provenance.py": 850,
     ".github/workflows/review.yml": 80,
     ".github/workflows/verify.yml": 125,
     "scripts/ci_gate.py": 1075,
