@@ -76,18 +76,13 @@ jobs:
             git show "$CI_HEAD_SHA:scripts/ci_gate.py" > "$G"
             echo "[BOOTSTRAP] master'da ve base dalda scripts/ci_gate.py yok; head'deki kullanildi (yalniz kapiyi ilk getiren PR)"
           fi
-          V="$RUNNER_TEMP/review_provenance.py"
-          if git show "origin/master:scripts/review_provenance.py" > "$V" 2>/dev/null; then
-            echo "[OK]   review provenance dogrulayici origin/master'dan okundu"
-          else
-            echo "[BOOTSTRAP] review provenance dogrulayici yok; github-actions review kayitlari fail-closed"
-          fi
-          B="$RUNNER_TEMP/review_bootstrap.py"
-          if git show "origin/master:scripts/review_bootstrap.py" > "$B" 2>/dev/null; then
-            echo "[OK]   bootstrap onay dogrulayici origin/master'dan okundu"
-          else
-            echo "[BOOTSTRAP] bootstrap onay dogrulayici yok; harness bootstrap fail-closed"
-          fi
+          for X in review_provenance.py review_bootstrap.py review_harness.py; do
+            if git show "origin/master:scripts/$X" > "$RUNNER_TEMP/$X" 2>/dev/null; then
+              echo "[OK]   $X origin/master'dan okundu"
+            else
+              echo "[BOOTSTRAP] $X yok; ilgili dogrulama fail-closed"
+            fi
+          done
           python3 "$G" --root "$GITHUB_WORKSPACE" --from-env
   promote:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

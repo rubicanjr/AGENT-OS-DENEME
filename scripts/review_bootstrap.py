@@ -11,6 +11,10 @@ def _err(kod, detay):
     return [(kod, detay)]
 
 
+def same_login(a, b):
+    return isinstance(a, str) and isinstance(b, str) and a.casefold() == b.casefold()
+
+
 def _event(env):
     p = env.get("GITHUB_EVENT_PATH", "")
     if not p: return None, None, "event_yok"
@@ -42,7 +46,7 @@ def errors(operator, head_sha, env=None, fetch=None):
     if not REPO_RE.fullmatch(repo): return _err("repo_yok", "GITHUB_REPOSITORY")
     prnum, yazar, ehata = _event(env)
     if ehata: return _err(ehata, "GITHUB_EVENT_PATH pull_request payload")
-    if yazar == operator: return _err("operator_pr_yazari", "operator kendi PR'ini onaylayamaz; bootstrap yok")
+    if same_login(yazar, operator): return _err("operator_pr_yazari", "operator kendi PR'ini onaylayamaz; bootstrap yok")
     rows = (fetch or gh_reviews)(repo, prnum)
     if not isinstance(rows, list): return _err("reviews_api", "reviews API okunamadi ya da JSON liste degil")
     if len(rows) >= 100: return _err("reviews_scan_cap", "100 veya daha fazla review; sonraki dismissal gizlenebilir, fail-closed")
@@ -50,7 +54,7 @@ def errors(operator, head_sha, env=None, fetch=None):
     for x in rows:
         if not isinstance(x, dict): return _err("review_schema", "review kaydi nesne degil")
         u = x.get("user") if isinstance(x.get("user"), dict) else {}
-        if u.get("login") != operator: continue
+        if not same_login(u.get("login"), operator): continue
         if u.get("type") != "User": return _err("operator_user_type", "operator review kullanicisi User degil")
         state = x.get("state")
         if state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
@@ -104,8 +108,14 @@ def _selftest():
     ev["GITHUB_EVENT_PATH"] = ep
     t("B15 operator PR yazari ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
     os.unlink(ep)
-    print("SELFTEST %s (%d/15)" % ("PASS" if ok == 15 else "FAIL", ok))
-    return 0 if ok == 15 else 1
+    t("B16 login esitligi harf duyarsiz -> PASS", run([review(login="RubiCanJr")], mutop="rubicanjr") == [])
+    fd, ep2 = tempfile.mkstemp(); os.close(fd)
+    with open(ep2, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": "RubiCanJr"}}}, f)
+    ev["GITHUB_EVENT_PATH"] = ep2
+    t("B17 PR yazari harf farkiyla operator ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
+    os.unlink(ep2)
+    print("SELFTEST %s (%d/17)" % ("PASS" if ok == 17 else "FAIL", ok))
+    return 0 if ok == 17 else 1
 
 
 if __name__ == "__main__":

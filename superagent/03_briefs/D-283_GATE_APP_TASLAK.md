@@ -20,14 +20,14 @@ Bu dosya taslaktir; uygulama karari alinmadi, bu dalda workflow/app kurulumu yap
 1. Operator tek amacli GitHub App `agentos-authoritative-gate` kaydeder; webhook zorunlu degildir/calistirilmaz.
 2. App izinleri en dar: `Checks: write`, `Contents: read`, `Actions: read`, `Pull requests: read`; yalniz bu repoya install edilir.
 3. App private key repo secret'i DEGIL, `gate` environment secret'i olur; environment deployment branch yalniz `master`.
-4. Master'daki yeni `workflow_run` tetikli trusted workflow, `verify` tamamlaninca PR head SHA ve PR numarasini event payload'undan okur. PR kodunu checkout etmez/calistirmaz; master'daki `ci_gate.py`, `review_provenance.py`, `review_bootstrap.py` dosyalarini calistirir.
+4. Master'daki yeni `workflow_run` tetikli trusted workflow, `verify` tamamlaninca PR head SHA ve PR numarasini event payload'undan okur. PR kodunu checkout etmez/calistirmaz; master'daki `ci_gate.py`, `review_provenance.py`, `review_bootstrap.py`, `review_harness.py` dosyalarini calistirir.
 5. Sonuc `agentos-gate` adli check-run olarak App installation token'iyla PR `head_sha` uzerine yazilir. Branch protection zorunlu check'i `context=agentos-gate`, `app_id=<ozel app id>` yapilir; eski `gate` zorunlulugu kaldirilir ya da golgeye alinir.
 6. App JWT uretimi icin stdlib/Python + runner'daki `openssl` kullanilabilir; paket kurulmaz. Alternatif olarak pinlenmis GitHub-resmi olmayan action KULLANILMAZ.
 
 ## Tehdit modeli
 
 1. Ayni adli PR job'u: Actions'in kendi app id'si ozel app id degildir; `app_id` bagli required check taklidi reddeder. Kapanir, operator app id'yi dogru girerse.
-2. PR workflow'unu bosaltma: trusted `workflow_run` master tanimindan kosar ve harness diff'i fail sayar. Kapanir; `harness_diff` kapsami `ci_gate/review_*` dosyalarini da icermelidir.
+2. PR workflow'unu bosaltma: trusted `workflow_run` master tanimindan kosar ve harness diff'i fail sayar. Kapanir; `harness_diff` kapsami ortak `review_harness.py` tanimidir (CI/gate/review_*/registry/protected-path/yetki belgeleri).
 3. PR kodu calistirma: trusted workflow yalniz master kodunu calistirir; PR dosyalari yalniz veri olarak diff/API uzerinden okunur. Checkout edilirse tehdit yeniden acilir, yasak.
 4. App private key sizmasi: saldirgan istedigi head'e yesil check yazar; tam bypass. Azaltma: environment yalniz master, en dar izinler, key rotation, audit log. Private/Free'de environment protection yoksa fail-closed/GAP.
 5. Fork PR: check-run base repo uzerinde fork head SHA icin yazilabiliyor mu resmi belge acik degil; negatif kabul testi UNVERIFIED. Yazilamazsa fork PR fail-closed kalir.

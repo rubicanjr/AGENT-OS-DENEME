@@ -3,6 +3,11 @@
 Artifact yalniz zip verisi olarak okunur. reviewed_sha kaynak verify run.head_sha'ya baglidir; kapanis commit'i head'i ilerletebilir. Public repoda attestation zorunlu ek katmandir."""
 import hashlib, io, json, os, re, subprocess, sys, tempfile, urllib.parse, zipfile
 
+try:
+    import review_harness as harness_rules
+except ImportError:
+    harness_rules = None
+
 RUN_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -13,7 +18,6 @@ MAX_MEMBER = 512 * 1024
 REVIEW_WORKFLOW = ".github/workflows/review.yml"
 VERIFY_WORKFLOW = ".github/workflows/verify.yml"
 RUN_NAME_RE = re.compile(r"^review-([0-9a-f]{40})-(.+)$")
-
 
 def verify_source_result_error(src, jobs_payload):
     """Korunan PR'in ilk gate'i review kaydi yokken kirmizi olabilir; bu yuzden run conclusion success sarti degil job olcusu kullanilir."""
@@ -35,18 +39,15 @@ def verify_source_result_error(src, jobs_payload):
     if extra: return "bilinmeyen verify job success degil: " + str(extra[0].get("name"))
     return None
 
-
 def gh_json(path):
     p = subprocess.run(["gh", "api", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     if p.returncode != 0: raise OSError("gh api %s rc=%d" % (path, p.returncode))
     return json.loads(p.stdout.decode("utf-8", "replace"))
 
-
 def gh_bytes(path):
     p = subprocess.run(["gh", "api", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
     if p.returncode != 0: raise OSError("gh api %s rc=%d" % (path, p.returncode))
     return p.stdout
-
 
 def gh_attestation_verify(path, repo, runner=subprocess.run):
     """Tek dosyayi gh CLI ile dogrular; hata metni dondurur, None = gecerli. stderr/secret loglanmaz."""
@@ -63,14 +64,11 @@ def gh_attestation_verify(path, repo, runner=subprocess.run):
     except ValueError: return "gh attestation ciktisi JSON degil"
     return None if isinstance(rows, list) and rows else "gh attestation bos sonuc"
 
-
 def err(errors, code, detail): errors.append((code, detail))
-
 
 def verdicts(body):
     m = VERDICT_RE.findall((body or b"").decode("utf-8", "replace"))
     return None if len(m) != 1 else tuple(int(x) for x in m[0])
-
 
 def run_sha_branch(row):
     """review-<40hex>-<dal> run adindan kaynak SHA/dal; ikisi yoksa (None,None)."""
@@ -78,7 +76,6 @@ def run_sha_branch(row):
         m = RUN_NAME_RE.fullmatch(val) if isinstance(val, str) else None
         if m: return m.group(1), m.group(2)
     return None, None
-
 
 def artifact_history_facts(zdata):
     """Canli review artifact'inden (verdict, substantive fingerprint, reviewed_sha); bozuksa None."""
@@ -92,7 +89,6 @@ def artifact_history_facts(zdata):
         return verdicts(body), prov.get("substantive_sha256"), prov.get("reviewed_sha")
     except (zipfile.BadZipFile, ValueError, UnicodeDecodeError, KeyError, TypeError):
         return None
-
 
 def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes, verify_attestation=gh_attestation_verify, history_out=None):
     """Hata listesi dondurur; bos liste = gecerli. Ag/zip hatasi fail-closed."""
@@ -244,8 +240,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             wf_block, reg_blocked = False, False
             def harness_yol(p):
                 if not isinstance(p, str): return False
-                if p.startswith(".github/workflows/"): return True
-                q = p.casefold(); return q in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1", "scripts/ci_gate.py") or q.startswith("scripts/review_")
+                return True if harness_rules is None else harness_rules.is_harness_path(p)
             for f in cfs:
                 if isinstance(f, dict) and isinstance(f.get("filename"), str):
                     fn = f["filename"]
@@ -261,7 +256,10 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                         else:
                             removed = [l for l in patch.splitlines() if l.startswith("-") and not l.startswith("---")]
                             if removed: reg_blocked = True
-            if wf_block: err(errors, "harness_diff", "reviewed_sha'da workflow/ci_verify/gate/review-harness icerigi base'den farkli; Actions-kokenli kayit gecersiz (bootstrap/operator yolu)")
+            harness_expected = wf_block or reg_blocked
+            if bool(inside.get("harness")) != harness_expected: err(errors, "provenance_harness", "harness isareti gercek diff siniflandirmasiyla uyusmuyor")
+            if harness_expected and (not isinstance(inside.get("harness_reason"), str) or not inside.get("harness_reason")): err(errors, "provenance_harness_reason", "harness_reason bos/metin degil")
+            if wf_block: err(errors, "harness_diff", "reviewed_sha'da workflow/ci/gate/review-harness/yetki icerigi base'den farkli; Actions-kokenli kayit gecersiz (bootstrap/operator yolu)")
             if reg_blocked: err(errors, "regression_diff", "regresyon listesi salt-ekleme degil ya da patch alani yok; Actions-kokenli kayit gecersiz")
             closing = [x.get("path") for x in cpol if isinstance(x, dict) and x.get("mode") == "kapanis_yolu" and isinstance(x.get("path"), str)]
             if sorted(set(expected)) != sorted(set(covered + closing)): err(errors, "part_coverage", "parca/kapanis yollari degisen tum yollari kapsamiyor")
@@ -365,7 +363,6 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
     except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError, zipfile.BadZipFile, subprocess.SubprocessError) as e:
         if not errors: err(errors, "api_or_schema", type(e).__name__)
     return errors
-
 
 def self_test():
     failures = []
@@ -545,10 +542,14 @@ def self_test():
         elif mut == "prov_base": mutprov(lambda inn: inn.__setitem__("base_ref", "baska-base"))
         elif mut == "wf_diff":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
-            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
-        elif mut == "wf_gate":
+            mutprov(lambda inn: (inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]), inn.__setitem__("harness", True), inn.__setitem__("harness_reason", "workflow")))
+        elif mut in ("wf_gate", "wf_bad_flag"):
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_gate.py", "patch": "@@ -1 +1 @@\n-a\n+b"}]}
-            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_gate.py"]))
+            mutprov(lambda inn: (inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_gate.py"]), inn.__setitem__("harness", mut != "wf_bad_flag"), inn.__setitem__("harness_reason", "gate")))
+        elif mut in ("wf_registry", "wf_protected_paths", "wf_agents"):
+            hp = {"wf_registry": "superagent/00_charter/REVIEWER_REGISTRY.json", "wf_protected_paths": "scripts/ci_protected_paths.txt", "wf_agents": "AGENTS.md"}[mut]
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": hp, "patch": "@@ -1 +1 @@\n-a\n+b"}]}
+            mutprov(lambda inn, hp=hp: (inn["parts"][0].__setitem__("paths", ["x", hp]), inn.__setitem__("harness", True), inn.__setitem__("harness_reason", "yetki/harness")))
         elif mut == "reg_del":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "patch": "@@ -1,2 +1,1 @@\n-modulA 5\n modulB 3"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
@@ -719,6 +720,10 @@ def self_test():
     check("P25 20 skipped + 1 gecerli artifact ureten kosu -> PASS", "skipped_scan_20")
     check("N116 31 skipped artifact uretmeyen kosu -> FAIL", "skipped_scan_31", 1, "review_run_skipped_scan_cap")
     check("N117 ci_gate/review harness degisikligi iceren kayit -> FAIL", "wf_gate", 1, "harness_diff")
+    check("N118 REVIEWER_REGISTRY degisikligi Actions kaydini acamaz -> FAIL", "wf_registry", 1, "harness_diff")
+    check("N119 ci_protected_paths degisikligi Actions kaydini acamaz -> FAIL", "wf_protected_paths", 1, "harness_diff")
+    check("N120 AGENTS yetki belgesi degisikligi Actions kaydini acamaz -> FAIL", "wf_agents", 1, "harness_diff")
+    check("N121 harness diff + provenance harness isareti yanlis -> FAIL", "wf_bad_flag", 1, "provenance_harness")
     for nm, mut, code in (
         ("N60 artifact_id pozitif int degil", "bad_artifact_id", "artifact_id"),
         ("N61 artifact_digest bicimi gecersiz", "bad_artifact_digest", "artifact_digest"),
@@ -836,10 +841,9 @@ def self_test():
                         ("P21 gate job attestation okuma izni contents/actions/attestations read ile sinirli", all(x in gatejob for x in ("attestations: read", "contents: read", "actions: read")))):
         print(("[OK]   " if cond else "[FAIL] ") + label)
         if not cond: failures.append(label.split()[0])
-    total = 140
+    total = 144
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
-
 
 if __name__ == "__main__":
     sys.exit(self_test() if "--self-test" in sys.argv else 2)

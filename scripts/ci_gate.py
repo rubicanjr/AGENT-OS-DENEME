@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """D-139 PR karar kapisi (stdlib-only, fail-closed). CI'da AYRI `gate` job'unda BASE daldaki surumu kosar; yerelde de kosar.
-
   --root <dizin> olculecek repo (varsayilan: bu dosyanin reposu); CI kapi kodunu repo disina kopyalayip kosar
   --from-env     CI_EVENT / CI_BASE_REF / CI_HEAD_SHA / CI_HEAD_REF ortam degiskenlerinden olcer (CI adimi)
   --event local  yerel olcum: origin/master...HEAD, dal = gecerli dal, run kontrolu atlanir
@@ -10,7 +9,6 @@
   --self-test    repo icinde gecici git repolariyla negatif/pozitif vakalar
 """
 import argparse, datetime, fnmatch, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRANCH_RE = re.compile(r"^d-([0-9]{3})-[a-z0-9-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -232,7 +230,6 @@ def frozen_violations(root, base, head, changed, unfrozen, num, worktree=False):
             viol.append((p, "unfrozen listesinde yok"))
     return viol
 
-
 def contributed(root, base, since, head, num):
     """since..head arasinda degisen, kapanis yolu OLMAYAN ve PR'in katkisi olan yollar (None = olculemedi)."""
     after = names(root, since + ".." + head)
@@ -248,7 +245,6 @@ def contributed(root, base, since, head, num):
         out.append(p)
     return out
 
-
 def gh_run(repo, run_id):
     """Run bilgisi + job sonuclari (info['jobs']); okunamazsa None."""
     try:
@@ -262,7 +258,6 @@ def gh_run(repo, run_id):
         return info
     except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError):
         return None
-
 
 def check_record(r, root, base, head, num, line, run_check, base_branch="", branch=""):
     try: rec = json.loads(line)
@@ -307,7 +302,6 @@ def check_record(r, root, base, head, num, line, run_check, base_branch="", bran
     r.chk("run'in `gate` job'u success (karar kapisi o kosuda gecti)",
           any(isinstance(j, dict) and j.get("name") == "gate" and j.get("conclusion") == "success" for j in (info.get("jobs") or [])))
 
-
 def actions_review_errors(rv, rep, num, sha, branch, history_out=None):
     """reviewer=github-actions icin artifact provenance olcumu; validator master ile birlikte kopyalanir, yoksa fail-closed."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_provenance.py")
@@ -331,7 +325,6 @@ def operator_bootstrap_errors(reg, head_sha):
         ent = reg.get("github-actions") if isinstance(reg, dict) else None
         return mod.errors((ent or {}).get("bootstrap_operator"), head_sha)
     except Exception as e: return [("bootstrap_validator_hatasi", type(e).__name__)]
-
 
 def check_review(r, root, base, head, num, critical=True, branch="", review_check=None):
     rp = QA + "D-%s-review.json" % num
@@ -428,7 +421,6 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
             if not berrs: perrs = []
         for kod, detay in perrs[:6]: r.say("  provenance hatasi %s: %s" % (kod, detay))
         r.chk("github-actions review provenance: run/artifact/rapor baytlari ve head_sha zinciri API'den dogrulandi (hata=%d)" % len(perrs), not perrs)
-
 
 def gate(root, base_ref, head_ref, branch, run_check=None, r=None, review_check=None):
     r = r or R()
@@ -542,7 +534,6 @@ def gate(root, base_ref, head_ref, branch, run_check=None, r=None, review_check=
     else: check_review(r, root, base, head, num, branch=branch, review_check=review_check)
     return r
 
-
 def emit_record(root, head_ref, branch):
     head = resolve(root, head_ref)
     num, al, vs = decision_of(root, head, branch) if head else ("", None, None)
@@ -566,7 +557,6 @@ def emit_record(root, head_ref, branch):
     print("VERIFY_RECORD_END")
     return 0
 
-
 def frozen_only(root, allowlist, base_ref):
     try:
         with open(allowlist, "r", encoding="utf-8-sig") as f: al = json.load(f)
@@ -587,11 +577,9 @@ def frozen_only(root, allowlist, base_ref):
     print("FROZEN_VIOLATIONS=%d" % len(viol))
     return 0
 
-
 def current_branch(root):
     rc, out = git(root, "rev-parse", "--abbrev-ref", "HEAD")
     return out.decode().strip() if rc == 0 else ""
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="D-139 PR karar kapisi")
@@ -625,16 +613,13 @@ def main(argv=None):
     print("CI_GATE FAIL" if r.fail else "CI_GATE PASS")
     return 1 if r.fail else 0
 
-
 # ---------------------------------------------------------------- self-test
 def _rm_ro(func, path, _exc):
     os.chmod(path, stat.S_IWRITE); func(path)
 
-
 def _rmtree(path):
     if sys.version_info >= (3, 12): shutil.rmtree(path, onexc=_rm_ro)
     else: shutil.rmtree(path, onerror=_rm_ro)
-
 
 class _Repo:
     """Repo ICINDE gecici git reposu; base commit = master."""
@@ -702,7 +687,6 @@ class _Repo:
                  LOG: self.LOG0 + "| **D-%s** | yeni | ICRA | CLOSED |\n" % num}
         return files
 
-
 def self_test():
     tmp = tempfile.mkdtemp(prefix="_gate_tmp_", dir=ROOT)
     res = []
@@ -744,7 +728,7 @@ def self_test():
         t("G12 sablondan sapan verifier = korunan yol, review kaydi yok -> FAIL", failed(p.run("d-200-ozel"), "review kaydi var"))
 
         rv, rep = QA + "D-200-review.json", BRIEFS + "D-200_INDEPENDENT_REVIEW.md"
-        uf = [al, vs, "tools/office_control.py", "tools/x.py", "scripts/guard.ps1", rv, rep, BRIEFS + "D-200_REPORT.md"]
+        uf = [al, vs, "tools/office_control.py", "tools/x.py", "scripts/guard.ps1", "scripts/ci_verify.sh", rv, rep, BRIEFS + "D-200_REPORT.md"]
         SURL, CURL = "https://app.devin.ai/sessions/" + "a" * 32, "https://claude.ai/code/session_01AbCdEf"
 
         def reviewed(name, yuksek=0, extra=None, url=CURL, cite=True, mut=None, kritik=True, body_extra="", bold=False):
@@ -752,9 +736,9 @@ def self_test():
             q = repo(); q.branch(name); f = q.decision("200", uf); f["tools/office_control.py" if kritik else "tools/x.py"] = "c = 2\n"; f.update(extra or {})
             x = q.commit(f)
             vline = ("**YUKSEK: %d ORTA: 0 DUSUK: 0**" if bold else "YUKSEK: %d ORTA: 0 DUSUK: 0") % yuksek
-            body = ("# review\nincelenen: %s\nbuilder_model: devin/test-builder-v1 reviewer_model: claude-test-v1\n"
-                    "kanit komutlari:\npytest -x\ngit diff --stat\npython x.py --self-test\n"
-                    % (x if cite else "-") + vline + "\n" + body_extra).encode()
+            body = ("# review\nincelenen: %s\nbuilder_model: devin/test-builder-v1\nreviewer_model: claude-test-v1\n"
+                    % (x if cite else "-") + vline + "\n## PARCA 1/1\n--- RUNNER_KANIT_DETERMINISTIK ---\n"
+                    "pytest -x -> exit 0\ngit diff --stat -> exit 0\npython x.py --self-test -> exit 1\n" + body_extra).encode()
             rec = {"decision_id": "D-200", "reviewed_sha": x, "yuksek": yuksek, "orta": 0, "dusuk": 0, "reviewer": "claude", "builder": "devin",
                    "session_url": url, "report_sha256": hashlib.sha256(body).hexdigest(), "builder_model": "devin/test-builder-v1",
                    "reviewer_model": "claude-test-v1",
@@ -1005,16 +989,30 @@ def self_test():
         qtmp = regvar("d-200-ap-tamper", REGA, mut={"reviewer": "deepseek", "session_url": None}); qtmp.commit({REGISTRY: jreg(REG0)})  # PR defterini gevsetmeye calisir
         t("AP9 PR icindeki registry gevsetmesi enforcement'i devre disi birakamaz -> FAIL", failed(qtmp.run("d-200-ap-tamper"), "Actions-provenance zorunlu"))
         hb = lambda *a: [("harness_diff", "x")]
-        qtmp = regvar("d-200-ap-boot-no", REGA, mut={"reviewer": "github-actions", "session_url": None})
+        import review_provenance_testkit as rtk
+        import review_runner as rr
+        realh = lambda *a: rtk.harness_validate_errors(*a)
+        def actions_pr(name):
+            q = regvar(name, REGA, mut={"reviewer": "github-actions", "session_url": None}, extra={"scripts/ci_verify.sh": "#!/bin/sh\n# bir satir eklendi\n"})
+            rf, bf = os.path.join(q.root, *rv.split("/")), os.path.join(q.root, *rep.split("/"))
+            recx = json.loads(open(rf, encoding="utf-8").read()); bodyx = open(bf, "rb").read()
+            mb = rr.merge_base(q.root, q.g("rev-parse", "master"), recx["reviewed_sha"])
+            herr = rr.harness_error(q.root, mb, recx["reviewed_sha"], rr.changed_files(q.root, mb, recx["reviewed_sha"]))
+            recx["provenance"] = rtk.artifact_provenance(recx, bodyx, 200, recx["reviewed_sha"], name, herr or "")
+            q.commit({rv: json.dumps(recx)}); return q
+        qtmp = actions_pr("d-200-ap-boot-no")
         oldboot = globals()["operator_bootstrap_errors"]
         try:
             globals()["operator_bootstrap_errors"] = lambda reg, head: [("operator_onay_yok", "x")]
-            t("AP10 harness_diff + operator onayi yok -> FAIL", failed(qtmp.run("d-200-ap-boot-no", review_check=hb), "github-actions review provenance"))
-            qtmp2 = regvar("d-200-ap-boot-ok", REGA, mut={"reviewer": "github-actions", "session_url": None})
+            t("AP10 gercek validate harness_diff + operator onayi yok -> FAIL", failed(qtmp.run("d-200-ap-boot-no", review_check=realh), "github-actions review provenance"))
+            qtmp2 = actions_pr("d-200-ap-boot-ok")
             globals()["operator_bootstrap_errors"] = lambda reg, head: []
-            t("AP11 yalniz harness_diff + gecerli operator onayi -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=hb).fail == 0)
+            t("AP11 gercek validate + gercek runner ci_verify siniflandirmasi, gecerli onay -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=realh).fail == 0)
             qtmp3 = regvar("d-200-ap-boot-extra", REGA, mut={"reviewer": "github-actions", "session_url": None})
             t("AP12 harness_diff + ek provenance hatasi operator onayiyla acilamaz -> FAIL", failed(qtmp3.run("d-200-ap-boot-extra", review_check=lambda *a: [("harness_diff", "x"), ("artifact_run", "x")]), "github-actions review provenance"))
+            qtmp4 = regvar("d-200-ap-registry", REGA, mut={"reviewer": "github-actions", "session_url": None}); qtmp4.commit({REGISTRY: jreg(REG0)})
+            globals()["operator_bootstrap_errors"] = lambda reg, head: [("operator_onay_yok", "x")]
+            t("AP13 registry zorunlulugunu gevseten PR + temiz AI kaydi, onay yok -> FAIL", failed(qtmp4.run("d-200-ap-registry", review_check=hb), "github-actions review provenance"))
         finally: globals()["operator_bootstrap_errors"] = oldboot
         pent = {x.get("kimlik"): x for x in json.loads(open(os.path.join(ROOT, REGISTRY), encoding="utf-8-sig").read()).get("reviewers", []) if isinstance(x, dict)}
         t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and pent.get("github-actions", {}).get("bootstrap_operator") == "rubicanjr" and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
@@ -1068,7 +1066,6 @@ def self_test():
     ok = all(res)
     print("SELFTEST %s (%d/%d)" % ("PASS" if ok else "FAIL", sum(res), len(res)))
     return 0 if ok else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

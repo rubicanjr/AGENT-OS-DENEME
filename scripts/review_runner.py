@@ -7,6 +7,10 @@ try:
     import review_provenance as provenance_rules
 except ImportError:
     provenance_rules = None
+try:
+    import review_harness as harness_rules
+except ImportError:
+    harness_rules = None
 
 MAX_FILES = 100
 MAX_REPORT = 256 * 1024
@@ -24,12 +28,10 @@ MAX_RETRY_PAUSE = 180
 UNKNOWN_MODEL = "bildirilmedi"
 ACTOR_RE = re.compile(r"[a-z0-9_-]{1,64}")
 
-
 def clean_model_value(value):
     if not isinstance(value, str) or not 0 < len(value) <= 120: return None
     if any(ord(c) < 32 or ord(c) == 127 for c in value): return None
     return value
-
 
 def builder_identity(cwd, decision, head):
     """PR'in kendi rapor/QA verisinden en iyi caba kimlik; celiski ya da yokluk uydurma degil 'bildirilmedi'."""
@@ -66,47 +68,36 @@ DECISION_LOG = "superagent/00_charter/DECISION_LOG.md"
 LOGBOOK_RE = re.compile(r"^agentos[0-9][0-9A-Za-z_.-]*\.md$")
 VERIFY_JSONL_RE = re.compile(r"^" + re.escape(QA) + r"D-[0-9]{3}-verify\.jsonl$")
 
-
 def closing_paths(decision):
     return {BRIEFS + decision + "_REPORT.md", BRIEFS + decision + "_INDEPENDENT_REVIEW.md", QA + decision + ".json",
             QA + decision + "-verify.jsonl", QA + decision + "-review.json", DECISION_LOG}
 
-
 def is_closing(path, decision): return path in closing_paths(decision) or bool(LOGBOOK_RE.match(path))
 
-
 def append_only(path): return path == DECISION_LOG or bool(VERIFY_JSONL_RE.match(path))
-
 
 def unsafe_review_path(path):
     """Kontrol karakteri/newline tasiyan yol prompt kanalini bozabilecegi icin fail-closed."""
     return any(ord(c) < 32 or ord(c) == 127 for c in path)
 
-
 def jpath(path):
     return json.dumps(path, ensure_ascii=False)
-
 
 def sensitive_path(path):
     b = os.path.basename(path).lower()
     return b == ".env" or b.startswith(".env.") or b.endswith(".token") or b.endswith(".pem") or b.endswith(".key") or b == "control.token"
 
-
 class ReviewError(Exception): pass
-
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl): return None
 
-
 def run(*args, cwd=None):
     return subprocess.run(list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, cwd=cwd)
-
 
 def fail(msg):
     print("REVIEW_RUNNER_FAIL " + msg, flush=True)
     return 1
-
 
 def api_json(token, path):
     req = urllib.request.Request("https://api.github.com/" + path, headers={
@@ -116,7 +107,6 @@ def api_json(token, path):
         with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read().decode("utf-8"))
     except Exception as e: raise RuntimeError("github api %s: %s" % (path, type(e).__name__))
 
-
 def api_bytes(token, path):
     req = urllib.request.Request("https://api.github.com/" + path, headers={
         "Accept": "application/vnd.github+json", "Authorization": "Bearer " + token,
@@ -125,7 +115,6 @@ def api_bytes(token, path):
         with urllib.request.urlopen(req, timeout=60) as r: return r.read()
     except Exception as e: raise RuntimeError("github api %s: %s" % (path, type(e).__name__))
 
-
 def artifacts_by_name(token, repo, name):
     """Ayni adli aktif artifact'larin tam listesi; v4'te ad tekliği yalniz ayni run icindedir."""
     q = urllib.parse.urlencode({"per_page": 100, "name": name})
@@ -133,7 +122,6 @@ def artifacts_by_name(token, repo, name):
     rows = [a for a in (data.get("artifacts") or []) if isinstance(a, dict) and a.get("name") == name and a.get("expired") is False]
     if data.get("total_count", len(data.get("artifacts") or [])) != len(data.get("artifacts") or []): raise ReviewError("artifact ad sorgusu eksik sayfa")
     return sorted(rows, key=lambda x: int(x.get("id") or 0))
-
 
 def trusted_review_run(token, repo, art):
     run_id = (art.get("workflow_run") or {}).get("id")
@@ -144,14 +132,12 @@ def trusted_review_run(token, repo, art):
     if run.get("status") != "completed" or run.get("conclusion") != "success": return None
     return run
 
-
 def trusted_artifact_by_name(token, repo, name):
     """Guvenilmeyen/eski workflow artifact'larini yok say; guvenilirler arasinda deterministik ilk artifact."""
     trusted = []
     for art in artifacts_by_name(token, repo, name):
         if trusted_review_run(token, repo, art) is not None: trusted.append(art)
     return trusted[0] if trusted else None
-
 
 def reusable_artifact(cwd, token, repo, art, decision, prn, branch, bref, fingerprint):
     run_id = (art.get("workflow_run") or {}).get("id")
@@ -749,17 +735,20 @@ def evidence(cwd, base, head):
     return rows
 
 
-WORKFLOW_PREFIX = ".github/workflows/"
-HARNESS_EXACT = ("scripts/ci_verify.sh", "scripts/ci_verify.ps1")
 REGRESSION_FILE = "scripts/ci_regression.txt"
 
 
+def harness_fields(herr):
+    return {"harness": bool(herr), "harness_reason": herr or ""}
+
+
 def harness_error(cwd, base, head, files):
-    """PR inceleme harness'ini (workflow/ci_verify) degistiriyorsa ya da regresyondan satir siliyorsa
-    Actions-kokenli inceleme bu PR'i kapsayamaz; acik neden dondurur (degisme yoksa None)."""
+    """Ortak harness/yetki yollarini ya da regresyon zayiflamasini siniflandirir; neden dondurur (yoksa None).
+    Runner master'dan kostugu icin bu PR incelenir ama provenance harness=true isaretlenir."""
+    if harness_rules is None: return "ortak harness siniflandirma modulu yok"
     for f in files:
-        if f.startswith(WORKFLOW_PREFIX) or f.casefold() in tuple(x.casefold() for x in HARNESS_EXACT):
-            return "PR inceleme harness'ini degistiriyor (%s): Actions-kokenli inceleme bu PR'i kapsamaz; claude/deepseek/human kaydi gerekir" % jpath(f)
+        if harness_rules.is_harness_path(f):
+            return "PR inceleme/yetki harness'ini degistiriyor (%s, %s); operator onayi olmadan Actions kaydi yeterli degil" % (jpath(f), harness_rules.harness_reason(f))
     if REGRESSION_FILE in files or REGRESSION_FILE in [x.casefold() for x in files]:
         p = git_out(cwd, "diff", "-U0", "--no-renames", base + "..." + head, "--", REGRESSION_FILE)
         if p.returncode != 0: return "regresyon diff'i okunamadi"
@@ -865,7 +854,6 @@ def main():
         mb = merge_base(".", bsha, sha)
         files = changed_files(".", mb, sha)
         herr = harness_error(".", mb, sha, files)
-        if herr: return fail(herr)
         pats = protected_patterns(".")
         late_skip = skip_reason(branch, files, pats)
         if late_skip:
@@ -921,7 +909,7 @@ def main():
                 "artifact_name": artifact_name(decision, sha), "substantive_sha256": fingerprint, "context_policy": policies,
                 "report_sha256": hashlib.sha256(report).hexdigest(), "reviewer_model": answered_model, "builder": builder, "builder_model": builder_model,
                 "parts": part_infos, "part_verdicts": part_verdicts, "gate_contract_sha256": hashlib.sha256(contract).hexdigest(),
-                "cross_manifest_sha256": hashlib.sha256(manifest).hexdigest(), "verifier_template_facts": vfacts, "kanit": evrows}
+                "cross_manifest_sha256": hashlib.sha256(manifest).hexdigest(), "verifier_template_facts": vfacts, "kanit": evrows, **harness_fields(herr)}
         perr = provenance_rules_error(".", prov, report)
         if perr: return fail("son provenance validator kurallari: " + perr)
         open("review-artifact/provenance.json", "w", encoding="utf-8").write(json.dumps(prov, ensure_ascii=False, sort_keys=True))
@@ -1303,6 +1291,19 @@ def self_test():
         ok = harness_error(tmp2, wh3, wh4, changed_files(tmp2, wh3, wh4)) is not None
         print(("[OK]   " if ok else "[FAIL] ") + "W4 regresyondan satir SILME harness_error uretir")
         if not ok: failures.append("W4")
+        gg2("checkout", "-q", wb)
+        open(os.path.join(tmp2, "scripts/ci_verify.sh"), "a").write("# bir satir eklendi\n")
+        gg2("add", "-A"); gg2("commit", "-q", "-m", "cv-add"); wh5 = gg2("rev-parse", "HEAD")
+        herr5 = harness_error(tmp2, wb, wh5, changed_files(tmp2, wb, wh5))
+        parts5, pol5 = build_context_parts(tmp2, wb, wh5, "D-999")
+        hf5 = harness_fields(herr5)
+        ok = bool(herr5) and hf5["harness"] is True and "ci_verify" in hf5["harness_reason"] and bool(parts5)
+        print(("[OK]   " if ok else "[FAIL] ") + "W6 ci_verify.sh +1 satir: runner artifact context'ini uretir, harness=true isaretlenir")
+        if not ok: failures.append("W6")
+        src_self = open(os.path.abspath(__file__), encoding="utf-8").read()
+        bad_early = "if herr:" + " return fail(herr)"; need_harness = "**harness_" + "fields(herr)"; ok = bad_early not in src_self and need_harness in src_self
+        print(("[OK]   " if ok else "[FAIL] ") + "W7 runner harness PR'da erken fail yok; provenance harness alanlarini gomuyor")
+        if not ok: failures.append("W7")
     except Exception as e:
         print("[FAIL] harness fixture " + type(e).__name__); failures.append("harness-fixture")
     finally: shutil.rmtree(tmp2)
@@ -1509,7 +1510,7 @@ def self_test():
     srvA.shutdown(); srvB.shutdown()
 
     srv.shutdown()
-    total = 81
+    total = 83
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
