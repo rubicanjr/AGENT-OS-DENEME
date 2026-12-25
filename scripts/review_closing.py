@@ -37,7 +37,7 @@ def clean_identity(value):
 
 
 def build_record(prov, report, repo, artifact_id, digest, builder=None, builder_model=None):
-    if not isinstance(prov, dict) or prov.get("schema") != 5: raise ValueError("provenance schema 5 degil")
+    if not isinstance(prov, dict) or prov.get("schema") != 6: raise ValueError("provenance schema 6 degil")
     decision, sha = prov.get("decision"), prov.get("reviewed_sha")
     if not isinstance(decision, str) or not re.fullmatch(r"D-[0-9]{3}", decision): raise ValueError("decision gecersiz")
     if not isinstance(sha, str) or not SHA_RE.fullmatch(sha): raise ValueError("reviewed_sha gecersiz")
@@ -106,7 +106,7 @@ def fixture(tmp):
     sha, mb = "a" * 40, "b" * 40
     ev = [{"komut": "cmd1", "exit": 0}, {"komut": "cmd2", "exit": 0}, {"komut": "cmd3", "exit": 1}]
     report = ("# Bagimsiz inceleme\nbuilder_model: bildirilmedi\nreviewer_model: deepseek-v4.1-flash-free\nINCELENDI_SHA: %s\nYUKSEK: 0 ORTA: 0 DUSUK: 0\n## PARCA 1/1\n--- RUNNER_KANIT_DETERMINISTIK ---\ncmd1 -> exit 0\ncmd2 -> exit 0\ncmd3 -> exit 1\n" % sha).encode()
-    prov = {"schema": 5, "decision": "D-999", "reviewed_sha": sha, "merge_base": mb, "run_id": 42, "source_run_id": 7, "report_sha256": hashlib.sha256(report).hexdigest(),
+    prov = {"schema": 6, "decision": "D-999", "reviewed_sha": sha, "merge_base": mb, "run_id": 42, "source_run_id": 7, "report_sha256": hashlib.sha256(report).hexdigest(),
             "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free",
             "parts": [{"paths": ["x"], "yuksek": 0, "orta": 0, "dusuk": 0}], "kanit": ev}
     ad = os.path.join(tmp, "artifact"); os.makedirs(ad)

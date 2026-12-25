@@ -13,5 +13,5 @@
   "trap_raporu": 5
  },
  "total": 38,
- "not": "test_kapsami 3: v7.4 olcumleri Linux + sahte GitHub API/saglayici; gercek Actions/provider uretimi ve Windows UNVERIFIED. Actions golge modda; prompt_injection, artifact_delete run/log silme, admin_bypass ve plan_feature gap'leri acik. v7.4 icin bagimsiz inceleme sonucu uydurulmadi."
+ "not": "test_kapsami 3: v7.5 olcumleri Linux + sahte GitHub API/saglayici/enjekte attestation verifier; gercek Actions/provider/attestation uretimi, environment secret izolasyonu ve Windows UNVERIFIED. Actions golge modda; review_provenance enforcement ve gercek kabul testlerine kadar acik. prompt_injection, artifact_delete, admin_bypass ve private_zero_cost_review_isolation gapleri acik. v7.5 icin bagimsiz inceleme sonucu uydurulmadi."
 }

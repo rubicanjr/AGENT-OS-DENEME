@@ -172,7 +172,7 @@ def reusable_artifact(cwd, token, repo, art, decision, prn, branch, bref, finger
     except (ValueError, UnicodeDecodeError): raise ReviewError("onceki provenance json bozuk")
     if inside.get("artifact_name") != art.get("name") or inside.get("artifact_name") != artifact_name(decision, str(inside.get("reviewed_sha"))):
         raise ReviewError("onceki artifact adi provenance ile uyusmuyor")
-    want = {"schema": 5, "decision": decision, "pr_number": prn, "head_branch": branch, "base_ref": bref, "substantive_sha256": fingerprint}
+    want = {"schema": 6, "decision": decision, "pr_number": prn, "head_branch": branch, "base_ref": bref, "substantive_sha256": fingerprint}
     bad = [k for k, v in want.items() if inside.get(k) != v]
     if bad: return None
     body = zf.read("review.md")
@@ -231,7 +231,7 @@ def combine_part_reports(sha, part_infos, part_reports):
 
 def provenance_rules_error(cwd, prov, report):
     if not isinstance(prov, dict): return "provenance nesne degil"
-    if prov.get("schema") != 5: return "schema 5 degil"
+    if prov.get("schema") != 6: return "schema 6 degil"
     modes = ("diff_u60_import40_signature160", "diff_u20_import40_signature160", "append_only_diff_u20", "kapanis_yolu")
     cpol = prov.get("context_policy")
     if not isinstance(cpol, list): return "context_policy liste degil"
@@ -915,7 +915,7 @@ def main():
         if rerr: return fail("son rapor validator kurallari: " + rerr)
         os.makedirs("review-artifact", exist_ok=True)
         open("review-artifact/review.md", "wb").write(report)
-        prov = {"schema": 5, "decision": decision, "reviewed_sha": sha, "base_sha": bsha, "base_ref": bref, "merge_base": mb, "head_branch": branch,
+        prov = {"schema": 6, "decision": decision, "reviewed_sha": sha, "base_sha": bsha, "base_ref": bref, "merge_base": mb, "head_branch": branch,
                 "pr_number": prn, "run_id": int(e.get("GITHUB_RUN_ID", "0")), "run_attempt": int(e.get("GITHUB_RUN_ATTEMPT", "0")),
                 "source_run_id": int(wr.get("id")), "source_run_attempt": int(wr.get("run_attempt") or 1),
                 "artifact_name": artifact_name(decision, sha), "substantive_sha256": fingerprint, "context_policy": policies,
@@ -1080,7 +1080,7 @@ def self_test():
         print(("[OK]   " if ok else "[FAIL] ") + "K2 modelin kanit markeri taklidi -> FAIL")
         if not ok: failures.append("K2")
         body = compose_report("sha " + dh + "\nYUKSEK: 0 ORTA: 0 DUSUK: 0\n## PARCA 1/1", rows).encode()
-        prov = {"schema": 5, "decision": "D-999", "reviewed_sha": dh, "base_sha": db, "base_ref": "master", "merge_base": db,
+        prov = {"schema": 6, "decision": "D-999", "reviewed_sha": dh, "base_sha": db, "base_ref": "master", "merge_base": db,
                 "head_branch": "d-999-x", "pr_number": 99, "run_id": 42, "run_attempt": 1, "source_run_id": 7,
                 "artifact_name": artifact_name("D-999", dh), "substantive_sha256": fp1, "context_policy": [{"path":DECISION_LOG,"mode":"append_only_diff_u20","full_content":False,"truncated":False}], "parts":[{"index":1,"paths":[DECISION_LOG],"yuksek":0,"orta":0,"dusuk":0}],
                 "report_sha256": hashlib.sha256(body).hexdigest(), "gate_contract_sha256": "0" * 64, "cross_manifest_sha256": "0" * 64, "verifier_template_facts": [], "kanit": rows}

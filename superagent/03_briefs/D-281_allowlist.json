@@ -17,11 +17,11 @@
     "superagent/04_docs_memory_context/qa_reports/D-281.json",
     "superagent/00_charter/DECISION_LOG.md"
   ],
-  "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, urun davranisi degismez",
+  "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, environment secret ayrimi ve public attestation ek katmani, urun davranisi degismez",
   "limits": {
     "scripts/review_runner.py": 1520,
-    "scripts/review_provenance.py": 480,
-    ".github/workflows/review.yml": 60,
+    "scripts/review_provenance.py": 620,
+    ".github/workflows/review.yml": 80,
     ".github/workflows/verify.yml": 125,
     "scripts/ci_gate.py": 1075,
     "scripts/ci_verify.sh": 95,

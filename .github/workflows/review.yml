@@ -6,9 +6,7 @@ on:
     workflows: [verify]
     types: [completed]
 
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 
 concurrency:
   group: review-${{ github.event.workflow_run.id }}
@@ -18,9 +16,16 @@ jobs:
   review:
     name: review
     # Guvenilir is yalniz master/default-branch workflow'undan kosar; PR kodu checkout edilmez ve calistirilmaz.
+    # environment secret'lari repo secret'larindan ayridir; deployment branch yalniz master olmalidir.
+    environment: review
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 80
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -38,6 +43,16 @@ jobs:
           REVIEWER_FALLBACK_API_URL: ${{ vars.REVIEWER_FALLBACK_API_URL }}
           REVIEWER_FALLBACK_MODEL: ${{ vars.REVIEWER_FALLBACK_MODEL }}
         run: python3 scripts/review_runner.py
+      - name: review.md attestation
+        if: steps.uret.outputs.skip != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: review-artifact/review.md
+      - name: provenance.json attestation
+        if: steps.uret.outputs.skip != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: review-artifact/provenance.json
       - id: yukle
         if: steps.uret.outputs.skip != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

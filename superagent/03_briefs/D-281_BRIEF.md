@@ -7,10 +7,14 @@ D-281 · numara koordinator tarafindan D-281 olarak ayrildi.
 ARCHITECT + BUILDER ayni ajan; VERIFIER GitHub Actions; COMMITTER operator. FULL_SECURE zorunlu; bu dosyadaki hicbir self-test bagimsiz inceleme sayilmaz.
 
 ## HEDEF
-Korunan-yol review kaydinin GitHub Actions `workflow_run` kosusunda uretilen artifact'ten geldigini `ci_gate.py` mekanik dogrular. PR kodu review workflow'unda calistirilmaz. v7.4'te Actions kaydi golge moddadir: `zorunlu=false` iken korunan yola dokunan PR icin tek basina yeterli degildir; `claude`/`deepseek`/`human` kaydi aranir.
+Korunan-yol review kaydinin guvenilir `master` workflow'unda uretilen artifact'ten geldigini `ci_gate.py` mekanik dogrular. PR kodu review workflow'unda calistirilmaz. v7.5 iki katmanlidir: (1) her durumda run/artifact/digest/head_sha API zinciri; (2) public repoda artifact attestation ek katmani. Actions kaydi golge moddadir: `zorunlu=false` iken korunan yol icin tek basina yeterli degildir.
 
-## KANIT
-D-139 master gate; D-175 kanit/model alanlari; D-218 reviewer genislemesi; D-220 operator yetkisi; DeepSeek c0d6ff4 incelemesi (YUKSEK 2, ORTA 2, DUSUK 3). v7.4 yalniz bu bulgulara ve B2 olcumlerine yanittir; yeni bagimsiz inceleme sonucu uydurulmamistir.
+## KANIT VE RESMI BELGELER
+- Attestation: Free/Pro/Team'de yalniz public repo; private/internal icin Enterprise Cloud: https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
+- Environment, environment secret ve deployment branch: Free'de yalniz public; private icin Pro/Team. Public->private donusunde protection rules ve environment secret'lari yok sayilir: https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
+- Required reviewers private'ta Free/Pro/Team'de yok (ayni environments belgesi). Branch protection private'ta Pro+: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+- `gh attestation verify` signer workflow/source ref/digest politikasi: https://cli.github.com/manual/gh_attestation_verify; signer-workflow prefix ve source-ref case-fold CVE duzeltmesi icin gh >=2.102.0 zorunlu: https://github.com/cli/cli/releases/tag/v2.102.0
+DeepSeek c0d6ff4 incelemesi onceki ucun girdisiydi; yeni bagimsiz inceleme sonucu uydurulmamistir.
 
 ## DONDURULMUS
 Bu karar disindaki karar artefaktiklari, journal, verify kayitlari, `stable` ve `master` dogrudan yazilmaz.
@@ -18,44 +22,54 @@ Bu karar disindaki karar artefaktiklari, journal, verify kayitlari, `stable` ve 
 ## TRAP LISTESI
 T1-T6 gecerli; ozellikle T5 limit payi, T6 verify artefakti BUILDER yazamaz.
 
-## LIMIT + HEDEF (v7.4 olculen)
+## LIMIT + HEDEF (v7.5 olculen)
 - `scripts/review_runner.py`: limit 1520, olculen 1518, pay 2
-- `scripts/review_provenance.py`: limit 480, olculen 478, pay 2
+- `scripts/review_provenance.py`: limit 620, olculen 603, pay 17; beyanli LIMIT SUPERSESSION 480->620 (attestation dogrulamasi + 21 negatif senaryo eslemesi)
 - `scripts/review_closing.py`: limit 170, olculen 163, pay 7
-- `.github/workflows/review.yml`: limit 60, olculen 55, pay 5
+- `.github/workflows/review.yml`: limit 80, olculen 70, pay 10; beyanli LIMIT SUPERSESSION 60->80 (environment + iki attestation adimi)
 - `.github/workflows/verify.yml`: limit 125, olculen 111, pay 14
 - `scripts/ci_gate.py`: limit 1075, olculen 1068, pay 7
-- `scripts/ci_verify.sh`: limit 95, olculen 88, pay 7
+- `scripts/ci_verify.sh`: limit 95, olculen 89, pay 6
 
 ## ARTEFAKT LISTESI
 `.github/workflows/review.yml`, `.github/workflows/verify.yml`, `scripts/review_runner.py`, `scripts/review_provenance.py`, `scripts/ci_gate.py`, `scripts/ci_verify.sh`, `scripts/review_closing.py`, `scripts/review_provider_probe.py`, `scripts/office_verifier_d281.ps1`, `REVIEWER_REGISTRY.json`, D-281 brief/allowlist/rapor/QA ve DECISION_LOG satiri.
 
-## v7.4 DEGISIMI
-1. B2: failover artik Retry-After'i tasir; saglayici-bazli `not_before`, 60/180 artan bekleme, baska saglayiciya hemen gecis ve butceye sigmayan bekleyiste fail-closed vardir. Kapanis yollari modele gonderilmez; manifest bunu yonlendirme degil olgu olarak yazar.
-2. Y-1: `github-actions` kaydi `zorunlu=false` iken korunan yol icin yeterli degildir. Negatif test: Actions kaydi + korunan yol + golge -> FAIL. Y-1 KAPANDI yazilmaz: etkisi golge modla sinirli, `[CAPABILITY_GAP: prompt_injection]` acik.
-3. Y-2: review workflow run'i `run-name` icinde kaynak head SHA tasir. Validator ayni SHA'li basarili review run'larini tarar; artifact-ureten run icin canli exact-name artifact yoksa FAIL, artifact expired ise FAIL, onceki basarili attempt sonrasi rerun artifact'i varsa FAIL. Upload/kapanis adimi `skipped` olan mesru skip/reuse run'i artifact uretmedigi icin fail uretmez.
-4. Y-2 sinirlari: run'in KENDISI silinirse API'de gorunmez; log silme ve 100'den fazla success run'li depoda sayfalama fail-closed/operasyonel sinir olarak kalir. Run-name yalniz head SHA tasidigi icin ayni head/farkli base durumunda muhafazakar over-block olabilir. Bunlar `[CAPABILITY_GAP: artifact_delete]` altinda acik kalir.
+## v7.5 TASARIM
+1. Secret ayrimi: review job `environment: review` altindadir. `REVIEWER_*` secret'lari environment secret olmali; repo-secret olarak kalmamali. Deployment branch policy yalniz `master` olmalidir. Operator olcumu: mevcut `pilot` environment'i ayni desenle custom branch policy=master; `review` icin ayni kurulum yazilir. Kod secret degerini hic yazmaz.
+2. Attestation: `actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6` (v4.2.2) `review.md` ve `provenance.json` icin ayri attestation uretir. Workflow genel permissions bos; job'da yalniz `contents:read`, `actions:read`, `id-token:write`, `attestations:write`.
+3. Validator politikasi trusted master kopyasindadir; PR ya da review kaydi mod secemez. `repos/{repo}` `private=false` ise iki dosya icin `gh attestation verify --repo <repo> --signer-workflow <repo>/.github/workflows/review.yml --source-ref refs/heads/master --deny-self-hosted-runners` zorunlu. Attestation yoksa/yanlis signer/ref/digest ise RED. `private=true` ise sessiz gevseme yok: FAIL. Public->private gecis icin esdeger 0 USD isolation olculmemistir.
+4. Taban zinciri bagimsiz kalir: workflow_run event/path/result, run-name head SHA+dal, artifact id/digest/ad/expiry, trusted-first artifact, sayfali success-run taramasi (10x100 ust sinir), skip/reuse, zip digest/entry, rapor bayti, provenance alanlari, compare coverage, kaynak verify joblari ve PR/base/branch baglari.
+5. Attestation neyi kapatir: artifact uretiminin master'daki review workflow'undan geldigini ve dosya digest'inin degismedigini guclendirir; run logu silinse bile imza iddiasi kalir. Neyi kapatmaz: artifact'in/run'in silinmesiyle kanit erisilemezligi, prompt injection, model kalitesi, admin/plan sinirlari. Bu gap'ler acik kalir.
+6. Schema 6: attestation oncesi schema-5 artifact'ler reuse edilmez; eski attestation'siz artifact'in skip/reuse ile sessizce kabulu engellenir.
+
+## PRIVATE GECIS PLANININ SINIRI
+0 USD/private Free: environment secret, deployment branch, required reviewers, private branch protection ve private attestation yok; repo secret'ini yazma yetkili BUILDER okuyabilir. Ayri reviewer deposu/kimligi secenegi: public reviewer deposu private kaynak kod/diff'i sizdirma riski tasir, private Free reviewer deposunda ayni environment/branch-protection yoklugu tekrarlanir; esdeger guvenlik OLCULMEDI -> `[CAPABILITY_GAP: private_zero_cost_review_isolation]`. Pro secenegi environment/branch protection'i private icin acar ama attestation icin resmi belgeye gore Enterprise Cloud gerekir; Pro da attestation'i tek basina vermez. Repo private'a donerse D-281 validator'i FAIL verir.
+
+## ZORUNLU ENFORCEMENT TASLAKI (AYRI KARAR; D-281'E KARISTIRILMAZ)
+Kok neden acik: `zorunlu=false` iken BUILDER'in yazdigi iyi bicimli `deepseek`/`claude`/`human` kaydi korunan yolu hala acabilir; D-281 tek basina koku kapatmaz. Ayri enforcement PR'i `REVIEWER_REGISTRY.github-actions.zorunlu=true` yapmalidir (mevcut AP6/AP7 fixture'i). Beklenen etki: legacy claude/deepseek/human kaydi korunan PR'i geciremez; eski dogrulanamayan kayitlar yeni PR'da gecersiz olur. Harness degistiren PR'ler `harness_diff` nedeniyle Actions kaydini zaten reddeder; cikis yolu operator onayli claude/deepseek/human/human bootstrap review'dur, mekanizmanin kendi kendini onaylamasi degildir. Gate spoof threat (`pull_request` icinde PR workflow'u sahte yesil `gate` uretebilir) ayrica enforcement brief'inde ele alinacak.
 
 ## SELF-TEST LISTESI
-R1 `python3 scripts/review_provenance.py --self-test` exit 0, 47/47. R2 artifact-missing mutasyonu exit 1 (N34/N35 yakalar). R3 `python3 scripts/review_runner.py --self-test` exit 0, 81/81. R4 `python3 scripts/ci_gate.py --self-test` exit 0, 113/113. R4b `python3 scripts/review_closing.py --self-test` exit 0, 6/6. R5 `python3 -m py_compile` exit 0. R6 tam `ci_regression` 34/34. R7 gercek Actions/provider uretimi ve Windows UNVERIFIED.
-
-## O-1/O-2/D-1/D-2/D-3 OLcumleri
-- O-1 ORTA: `verify.yml` gate yalniz `pull_request` kosar (satir 51-52); `ci_gate.py` push olayinda bilincli PASS der (629-631). Master'a dogrudan push sonrasi gate'i anlamli kosacak PR-bağlami yoktur; stable promote dogrudan push'u reddeder (verify.yml 99-103). Esas kontrol branch protection'dir; admin muafiyeti `[CAPABILITY_GAP: admin_bypass]`.
-- O-2 ORTA: Private Free ortaminda artifact attestation/environment required reviewers yok; zincir mutable artifact/API'ye dayanir. Golge mod etkiyi sinirlar; attestation yoksa `[CAPABILITY_GAP: plan_feature]` acik.
-- D-1 DUSUK: bulgu teknik olarak yanlistir. `verify.yml` 74-79 validator'i `$RUNNER_TEMP/review_provenance.py` olarak kopyalar; `ci_gate.py` 341 validator'i kendi dosya dizininden, yani ayni `$RUNNER_TEMP`'ten yukler. Kopya olu degildir; degisiklik yapilmadi.
-- D-2 DUSUK: `zorunlu=true` gelecekte harness-degistiren PR'lari Actions yoluyla kilitleyebilir. Isletim kurali: harness degisikligi zaten harness_diff nedeniyle `claude`/`deepseek`/`human` ister; `zorunlu=true` ayri karar/PR ile ve ancak yazili risk kabuluyle acilir. Kod degisikligi gerekmedi.
-- D-3 DUSUK: builder/builder_model PR'in QA/REPORT beyanindan okunur (`review_runner.py` 34-54); celiski/yokluk `bildirilmedi` olur ama kimlik dogrulanmaz. API actor/commit author da PR yazari tarafindan secilebildigi icin kucuk mekanik duzeltme yok; PR-beyanli kimlik gap'i acik.
+R1 `python3 scripts/review_provenance.py --self-test` exit 0, 72/72. R2 artifact-missing mutasyonu exit 1. R3 `python3 scripts/review_runner.py --self-test` exit 0, 81/81. R4 `python3 scripts/ci_gate.py --self-test` exit 0, 113/113. R4b `python3 scripts/review_closing.py --self-test` exit 0, 6/6. R5 `python3 -m py_compile` exit 0. R6 tam `ci_regression` olcumu raporda. R7 gercek Actions/provider/attestation uretimi ve Windows UNVERIFIED.
 
 ## CAPABILITY GAPS
-`[CAPABILITY_GAP: prompt_injection]` acik: nonce ayraci veri/talimat sinirini guclendirir ama modelin enjeksiyona uymayacagini kanitlamaz; etkisi golge modla sinirli. `[CAPABILITY_GAP: artifact_delete]` acik: run/log silme, sayfalama ve same-head/farkli-base sinirlari kalir. `[CAPABILITY_GAP: admin_bypass]`, `[CAPABILITY_GAP: plan_feature]`, `[CAPABILITY_GAP: llm_review_quality]`, builder kimliginin PR-beyanli olmasi acik.
+`[CAPABILITY_GAP: review_provenance]` KAPANDI yazilmaz; enforcement ve gercek GitHub kabul testleri sonrasina kadar ACIK. `[CAPABILITY_GAP: prompt_injection]`, `[CAPABILITY_GAP: artifact_delete]`, `[CAPABILITY_GAP: admin_bypass]`, `[CAPABILITY_GAP: private_zero_cost_review_isolation]`, `[CAPABILITY_GAP: llm_review_quality]`, builder kimliginin PR-beyanli olmasi acik.
 
 ## REDDEDILENLER
-Fork PR destegi, PR kodunu calistiran review, artifact attestation zorunlulugu, workflow_dispatch tetikleyicisi, bypass/env anahtari.
+Fork PR destegi, PR kodunu calistiran review, private sessiz gevsemesi, workflow_dispatch tetikleyicisi, bypass/env anahtari, repoda secret birakma.
 
-## KURULUM (GitHub repo ayarlari; kullanici girer)
-Secrets (Settings -> Secrets and variables -> Actions -> Secrets): `REVIEWER_API_KEY`, opsiyonel `REVIEWER_FALLBACK_API_KEY` (degerler buraya yazilmaz).
-Variables: `REVIEWER_API_URL=https://100milionseek.top/v1/chat/completions`, `REVIEWER_MODEL=deepseek-v4.1-flash-free`, `REVIEWER_MAX_TOKENS=32768`; opsiyonel yedek `REVIEWER_FALLBACK_API_URL=https://api.eu.munito.ai/inference/v1/chat/completions`, `REVIEWER_FALLBACK_MODEL=deepseek-ai/deepseek-v4.1-flash-1214`. Yedek uc alan ya hep birlikte ya hic tanimlanmaz.
-BOOTSTRAP: D-281 `.github/workflows/**` degistirdiginden kurulum PR'i Actions-kokenli kayitla yesillenemez; mevcut `claude`/`deepseek`/`human` bagimsiz review kaydiyla kapanir. `zorunlu=true` etkinlestirmesi ayri karar + ayri PR ister.
+## OPERATOR KURULUMU (en kisa; degerler sohbete yazilmaz)
+1. Settings -> Environments -> `review` environment'i ac. Not: workflow referansi varsa GitHub ortam ilk kosuda korumasiz otomatik yaratabilir; SECRET EKLEMEDEN ONCE 2. adim zorunlu. Resmi not: https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
+2. Deployment branches and tags -> custom branch policy -> yalniz `master` ekle/dogrula (mevcut `pilot` deseniyle ayni; UI metni UNVERIFIED).
+3. Environment secrets altina `REVIEWER_API_KEY` ve varsa `REVIEWER_FALLBACK_API_KEY` ekle.
+4. Repo-level Actions secrets icinde ayni adli secret VARSA sil; repo duzeyinde `REVIEWER_*` secret kalmamali.
+5. Variables (repo veya environment): `REVIEWER_API_URL`, `REVIEWER_MODEL`, `REVIEWER_MAX_TOKENS`; opsiyonel fallback uc alani hep birlikte. Gizli olmayan URL/model adlari secret degildir.
+6. Ilk gercek kosudan sonra Actions -> review run -> attestation ve artifact olusumunu kontrol et.
+Rollback: `review` environment secret'larini silmek review'u fail-closed durdurur; kod rollback'i bu PR'in revert'idir. Repo secret'larini geri eklemek guvenlik gerilemesidir ve onerilmez.
+
+## GERCEK GITHUB KABUL TEST PLANI (plandir, bu iste KOSULMAZ)
+1. Enforcement sonrasi faz: BUILDER'in ekledigi eski tip deepseek kaydi -> gate RED kalmali; D-281 golge fazinda bu kayit bilincli olarak hala kabul edilebilir ve kok neden aciktir. Temizleme: test kaydini iceren deneme commit'i PR'dan dusurulur.
+2. Guvenilir master review workflow'unun gecerli artifact+attestation zinciri -> validator KABUL; temizleme: test PR kapanir, artifact/attestation operator isterse silinir.
+3. PR dalindaki workflow'dan `review` environment secret'ina erisim denemesi -> deployment branch policy nedeniyle reddedilir/bos kalir; deger hic loglanmaz. Temizleme: deneme workflow/PR silinir. Bu plan kosulmadi; sonuc UNVERIFIED.
 
 ## CIKTI
 Dosya satir+SHA256 raporu; commit/verify/denetim BUILDER isi degildir. Merge kullanicinindir.

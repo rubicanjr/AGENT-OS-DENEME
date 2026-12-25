@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""D-281 v7.1 taslak: Actions artifact provenance dogrulayici (stdlib-only).
-Artifact yalniz zip verisi olarak okunur. reviewed_sha kaynak verify run.head_sha'ya baglidir; kapanis commit'i head'i ilerletebilir."""
-import hashlib, io, json, os, re, subprocess, sys, zipfile
+"""D-281 v7.5 taslak: Actions artifact provenance dogrulayici (stdlib-only).
+Artifact yalniz zip verisi olarak okunur. reviewed_sha kaynak verify run.head_sha'ya baglidir; kapanis commit'i head'i ilerletebilir. Public repoda attestation zorunlu ek katmandir."""
+import hashlib, io, json, os, re, subprocess, sys, tempfile, zipfile
 
 RUN_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -47,6 +47,22 @@ def gh_bytes(path):
     return p.stdout
 
 
+def gh_attestation_verify(path, repo, runner=subprocess.run):
+    """Tek dosyayi gh CLI ile dogrular; hata metni dondurur, None = gecerli. stderr/secret loglanmaz."""
+    vp = runner(["gh", "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+    vm = re.search(r"gh version (\d+)\.(\d+)\.(\d+)", vp.stdout.decode("utf-8", "replace")) if vp.returncode == 0 else None
+    if not vm or tuple(int(x) for x in vm.groups()) < (2, 102, 0):
+        return "gh cli >=2.102.0 gerekli (signer-workflow/source-ref CVE duzeltmesi)"
+    cmd = ["gh", "attestation", "verify", path, "--repo", repo,
+           "--signer-workflow", repo + "/" + REVIEW_WORKFLOW,
+           "--source-ref", "refs/heads/master", "--deny-self-hosted-runners", "--format", "json"]
+    p = runner(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    if p.returncode != 0: return "gh attestation rc=%d" % p.returncode
+    try: rows = json.loads(p.stdout.decode("utf-8", "replace"))
+    except ValueError: return "gh attestation ciktisi JSON degil"
+    return None if isinstance(rows, list) and rows else "gh attestation bos sonuc"
+
+
 def err(errors, code, detail): errors.append((code, detail))
 
 
@@ -55,7 +71,7 @@ def verdicts(body):
     return None if len(m) != 1 else tuple(int(x) for x in m[0])
 
 
-def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes):
+def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes, verify_attestation=gh_attestation_verify):
     """Hata listesi dondurur; bos liste = gecerli. Ag/zip hatasi fail-closed."""
     errors = []
     try:
@@ -80,6 +96,9 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if want_run_name not in (run.get("name"), run.get("display_title")): err(errors, "run_name_sha", "review run adi kaynak head SHA+dal tasimiyor")
         jobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, run_id)).get("jobs", [])
         if not any(j.get("name") == "review" and j.get("conclusion") == "success" for j in jobs): err(errors, "review_job", "review job success degil")
+        repoinfo = fetch_json("repos/%s" % repo)
+        repo_private = repoinfo.get("private")
+        if repo_private not in (True, False): err(errors, "repo_visibility", "repo private alani okunamadi")
 
         expected_name = "%s-review-%s" % (decision, reviewed_sha)
         art = fetch_json("repos/%s/actions/artifacts/%d" % (repo, artifact_id))
@@ -144,6 +163,17 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         for name in names:
             info = zf.getinfo(name)
             if name.startswith("/") or ".." in name.split("/") or info.file_size > MAX_MEMBER: err(errors, "zip_member", "guvenli/boyutlu uye degil")
+        if errors: raise ValueError("zip")  # guvensiz/beklenmeyen uyeleri attestation icin diske yazma
+        if repo_private is True: err(errors, "repo_private", "private repoda environment/attestation guvenligi esdeger degil; fail-closed")
+        if repo_private is False:  # base/master validator politikasi: public repoda attestation zorunlu, PR/kayit secemez
+            with tempfile.TemporaryDirectory() as td:
+                for name in names:
+                    data = zf.read(name)
+                    fp = os.path.join(td, name)
+                    with open(fp, "wb") as fh: fh.write(data)
+                    try: aerr = verify_attestation(fp, repo)
+                    except Exception as e: aerr = "verifier exception " + type(e).__name__
+                    if aerr: err(errors, "attestation_" + name.replace(".", "_"), aerr)
         if errors: raise ValueError("zip")
         body = zf.read("review.md")
         if len(body) > MAX_REPORT: err(errors, "report_size", "rapor sinir ustu")
@@ -163,7 +193,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                 cmd = row.get("komut") if isinstance(row, dict) else None
                 if not isinstance(cmd, str) or cmd.encode("utf-8") not in body or type(row.get("exit")) is not int:
                     err(errors, "runner_kanit_komut", "kanit komutu raporda aynen yok ya da exit int degil"); break
-        want = {"schema": 5, "decision": decision, "reviewed_sha": reviewed_sha, "head_branch": head_branch,
+        want = {"schema": 6, "decision": decision, "reviewed_sha": reviewed_sha, "head_branch": head_branch,
                 "run_id": run_id, "source_run_id": source_run_id, "artifact_name": expected_name}
         for key, val in want.items():
             if inside.get(key) != val: err(errors, "provenance_" + key, "%s %r != %r" % (key, inside.get(key), val))
@@ -280,7 +310,7 @@ def self_test():
     repo, decision, sha, branch = "o/r", "D-999", "a" * 40, "d-999-x"
     base, newhead, newbase = "b" * 40, "c" * 40, "d" * 40
     report = ("# review\nincelenen: %s\nbuilder_model: bildirilmedi\nreviewer_model: deepseek-v4.1-flash-free\nYUKSEK: 0 ORTA: 0 DUSUK: 0\n## PARCA 1/1\n--- RUNNER_KANIT_DETERMINISTIK ---\ncmd1 -> exit 0\ncmd2 -> exit 0\ncmd3 -> exit 1\n" % sha).encode()
-    inside = {"schema": 5, "decision": decision, "reviewed_sha": sha, "head_branch": branch, "base_sha": base, "base_ref": "master",
+    inside = {"schema": 6, "decision": decision, "reviewed_sha": sha, "head_branch": branch, "base_sha": base, "base_ref": "master",
               "pr_number": 99, "run_id": 42, "run_attempt": 1, "source_run_id": 7, "artifact_name": decision + "-review-" + sha,
               "substantive_sha256": "e" * 64, "merge_base": base, "context_policy": [{"path":"x","mode":"diff_u20_import40_signature160","full_content":False,"truncated":False}], "parts":[{"index":1,"paths":["x"],"yuksek":0,"orta":0,"dusuk":0}],
               "gate_contract_sha256": "0" * 64, "cross_manifest_sha256": "0" * 64, "verifier_template_facts": [], "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free", "kanit": [{"komut": "cmd1", "exit": 0}, {"komut": "cmd2", "exit": 0}, {"komut": "cmd3", "exit": 1}]}
@@ -312,12 +342,13 @@ def self_test():
     def capruns(page): return {"total_count": 1001, "workflow_runs": [dict(xrun(2000 + page * 100 + i), name="other", display_title="other") for i in range(100)]}
 
     def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs, cmpx=None,
-             runsx=None, xjobsx=None, xartsx=None, ajobsx=None, calls=None, runsfail=None):
+             runsx=None, xjobsx=None, xartsx=None, ajobsx=None, calls=None, runsfail=None, repox=None):
         listingx = {"total_count": 1, "artifacts": [artx]} if listingx is None else listingx
         pullsx = [prcur] if pullsx is None else pullsx
         runsx = {"total_count": 0, "workflow_runs": []} if runsx is None else runsx
         def fj(path):
             if calls is not None: calls.append(path)
+            if path == "repos/" + repo: return {"private": False} if repox is None else repox
             if "/actions/workflows/review.yml/runs?" in path:
                 if runsfail is not None: raise runsfail
                 m = re.search(r"[?&]page=(\d+)", path)
@@ -413,6 +444,13 @@ def self_test():
         elif mut == "api403": kw["runsfail"] = OSError("403")
         elif mut == "api429": kw["runsfail"] = OSError("429")
         elif mut == "apitimeout": kw["runsfail"] = subprocess.TimeoutExpired("gh api", 60)
+        elif mut in ("attest_missing", "attest_wrong_workflow", "attest_wrong_ref", "attest_wrong_scope"): kw["attfail"] = "attestation yok/yanlis signer/scope"
+        elif mut == "private_repo": kw["repox"] = {"private": True}; kw["attfail"] = "cagrilmamali"
+        elif mut == "repo_unknown": kw["repox"] = {}
+        elif mut == "run_repo": r["provenance"]["run_url"] = "https://github.com/baska/repo/actions/runs/42"
+        elif mut == "prov_sha": mutprov(lambda inn: inn.__setitem__("reviewed_sha", "0" * 40))
+        elif mut == "prov_branch": mutprov(lambda inn: inn.__setitem__("head_branch", "baska-dal"))
+        elif mut == "prov_base": mutprov(lambda inn: inn.__setitem__("base_ref", "baska-base"))
         elif mut == "wf_diff":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
@@ -444,11 +482,17 @@ def self_test():
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "status": "removed", "patch": "@@ -1 +0,0 @@\n-modulA 5"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
         repbodyx = kw.pop("reportx", report)
+        attfail = kw.pop("attfail", None)
         calls = []; kw["calls"] = calls
         fj, fb = fake(**kw)
+        attcalls = []
+        def av(path, rr):
+            attcalls.append(os.path.basename(path))
+            return attfail
         rp = repbodyx + (b"x" if mut == "report" else b"")
-        got = validate(r, rp, repo, decision, sha, branch, fj, fb)
+        got = validate(r, rp, repo, decision, sha, branch, fj, fb, av)
         api_counts[name] = sum(1 for x in calls if "/actions/workflows/review.yml/runs?" in x)
+        api_counts[name + "|att"] = sorted(attcalls)
         ok = bool(got) if want else not got
         print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))
         if not ok: failures.append(name)
@@ -509,7 +553,48 @@ def self_test():
     check("N40 review-run listesi API 403 -> FAIL closed", "api403", 1)
     check("N41 review-run listesi API 429 -> FAIL closed", "api429", 1)
     check("N42 review-run listesi API zaman asimi -> FAIL closed", "apitimeout", 1)
-    total = 54
+    check("N43 public repo + attestation yok -> FAIL (sessiz dusus yok)", "attest_missing", 1)
+    check("N44 attestation yanlis workflow ile imzali -> FAIL", "attest_wrong_workflow", 1)
+    check("N45 attestation yanlis source ref ile imzali -> FAIL", "attest_wrong_ref", 1)
+    check("N46 imzali ama yanlis kapsamli artifact -> FAIL", "attest_wrong_scope", 1)
+    check("N53 private repo: esdeger 0 USD isolation yok; sessiz gevseme yerine FAIL", "private_repo", 1)
+    check("N47 repo visibility okunamazsa fail-closed -> FAIL", "repo_unknown", 1)
+    check("N48 run_url baska repository -> FAIL", "run_repo", 1)
+    check("N49 provenance reviewed_sha yanlis -> FAIL", "prov_sha", 1)
+    check("N50 provenance branch yanlis -> FAIL", "prov_branch", 1)
+    check("N51 provenance base_ref yanlis -> FAIL", "prov_base", 1)
+    ok = api_counts.get("P1 inceleme sonrasi kapanis/master merge: current head/base degisti -> PASS|att") == ["provenance.json", "review.md"]
+    print(("[OK]   " if ok else "[FAIL] ") + "P15 public pozitifte iki dosya icin attestation dogrulandi")
+    if not ok: failures.append("P15")
+    cap = []
+    def arun(cmd, **kw):
+        cap.append(cmd)
+        out = b"gh version 2.102.0\n" if cmd[:2] == ["gh", "--version"] else b"[{}]"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
+    ok = gh_attestation_verify("x.bin", "o/r", arun) is None
+    vcmd = next((c for c in cap if c[:2] != ["gh", "--version"]), [])
+    ok = ok and "--signer-workflow" in vcmd and "o/r/.github/workflows/review.yml" in vcmd and "refs/heads/master" in vcmd
+    print(("[OK]   " if ok else "[FAIL] ") + "P16 enjekte verifier: repo+review.yml+refs/heads/master+digest politikasi")
+    if not ok: failures.append("P16")
+    bad = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"")
+    ok = gh_attestation_verify("x.bin", "o/r", bad) is not None
+    print(("[OK]   " if ok else "[FAIL] ") + "N52 enjekte verifier rc!=0 -> FAIL")
+    if not ok: failures.append("N52")
+    def oldgh(cmd, **kw):
+        out = b"gh version 2.101.0\n" if cmd[:2] == ["gh", "--version"] else b"[{}]"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
+    ok = gh_attestation_verify("x.bin", "o/r", oldgh) is not None
+    print(("[OK]   " if ok else "[FAIL] ") + "N54 gh cli <2.102.0 -> FAIL (signer/ref CVE)")
+    if not ok: failures.append("N54")
+    wfpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows", "review.yml")
+    wfy = open(wfpath, encoding="utf-8").read() if os.path.exists(wfpath) else ""
+    for label, cond in (("P17 review job environment: review ve deployment secret ayrimi icin hazir", "environment: review" in wfy),
+                        ("P18 attestation action tam SHA pinli ve iki dosya icin var", wfy.count("actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6") == 2),
+                        ("P19 attestation izinleri job duzeyinde asgari bicimde var", "id-token: write" in wfy and "attestations: write" in wfy),
+                        ("P20 workflow genel permissions bos; yetki job duzeyinde", "permissions: {}" in wfy)):
+        print(("[OK]   " if cond else "[FAIL] ") + label)
+        if not cond: failures.append(label.split()[0])
+    total = 72
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

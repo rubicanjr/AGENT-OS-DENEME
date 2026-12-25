@@ -1008,7 +1008,7 @@ def self_test():
         t("R09 kritik olmayan kimlik kritik PR'da -> FAIL", rvar("d-200-rk9", "guvenlik-kritik PR", jreg(REG0), url=SURL, mut={"reviewer": "devin-separate-session"}))
         t("R10 gecerli defter + human (bos URL) kritik PR -> PASS", regvar("d-200-rk10", jreg(REG0), mut={"reviewer": "human", "session_url": None}).run("d-200-rk10").fail == 0)
         REGA = jreg([dict(x, zorunlu=True) if x["kimlik"] == "github-actions" else x for x in REG0])
-        t("AP5 shadow gecis: zorunlu=False iken legacy kritik reviewer kapanmaz", regvar("d-200-ap-shadow", jreg(REG0)).run("d-200-ap-shadow").fail == 0)
+        t("AP5 shadow gecis: zorunlu=False iken legacy kritik reviewer ile PR kapanir (KOK NEDEN ACIK)", regvar("d-200-ap-shadow", jreg(REG0)).run("d-200-ap-shadow").fail == 0)
         t("AP6 enforce gecis: zorunlu=True iken legacy reviewer -> FAIL", rvar("d-200-ap-enforce", "Actions-provenance zorunlu", REGA))
         qact = regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None})
         t("AP7 enforce gecis: github-actions + provenance OK -> PASS", qact.run("d-200-ap-enforced", review_check=provok).fail == 0)
