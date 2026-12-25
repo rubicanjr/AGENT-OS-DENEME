@@ -76,7 +76,8 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if run.get("event") != "workflow_run": err(errors, "run_event", "review run workflow_run degil: %r" % run.get("event"))
         if str(run.get("path", "")).split("@")[0] != REVIEW_WORKFLOW: err(errors, "run_path", "review workflow path degil")
         if run.get("status") != "completed" or run.get("conclusion") != "success": err(errors, "run_result", "review run completed+success degil")
-        if reviewed_sha not in ("%s %s" % (run.get("name") or "", run.get("display_title") or "")): err(errors, "run_name_sha", "review run adi kaynak head SHA tasimiyor")
+        want_run_name = "review-%s-%s" % (reviewed_sha, head_branch)
+        if want_run_name not in (run.get("name"), run.get("display_title")): err(errors, "run_name_sha", "review run adi kaynak head SHA+dal tasimiyor")
         jobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, run_id)).get("jobs", [])
         if not any(j.get("name") == "review" and j.get("conclusion") == "success" for j in jobs): err(errors, "review_job", "review job success degil")
 
@@ -103,12 +104,21 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                 trusted.append(cand)
         if not trusted or trusted[0].get("id") != artifact_id:
             err(errors, "artifact_trusted_first", "kayit ilk guvenilir review-workflow artifact'i degil; guvenilmeyen ayni-ad artifact yok sayilir")
-        lrun = fetch_json("repos/%s/actions/workflows/%s/runs?event=workflow_run&status=success&per_page=100" % (repo, os.path.basename(REVIEW_WORKFLOW)))
-        rows = lrun.get("workflow_runs") or []
-        if lrun.get("total_count", len(rows)) != len(rows): err(errors, "review_runs_page", "review run listesi eksik; fail-closed")
-        for x in rows if isinstance(rows, list) else []:
+        rows, total, page = [], None, 0
+        while page < 10:  # ust sinir: 10 sayfa x 100 = 1000 success review run
+            page += 1
+            lrun = fetch_json("repos/%s/actions/workflows/%s/runs?event=workflow_run&status=success&per_page=100&page=%d" % (repo, os.path.basename(REVIEW_WORKFLOW), page))
+            part = lrun.get("workflow_runs") or []
+            if not isinstance(part, list): err(errors, "review_runs_page", "workflow_runs liste degil"); break
+            rows += part; total = lrun.get("total_count", len(rows))
+            if type(total) is not int or len(rows) >= total: break
+        if type(total) is not int or len(rows) != total: err(errors, "review_runs_page", "review run listesi eksik/1000 ust sinirinda; fail-closed")
+        scanned = 0
+        for x in rows:
             xid = x.get("id") if isinstance(x, dict) else None
-            if type(xid) is not int or reviewed_sha not in ("%s %s" % (x.get("name") or "", x.get("display_title") or "")): continue
+            if type(xid) is not int or want_run_name not in (x.get("name"), x.get("display_title")): continue
+            scanned += 1
+            if scanned > 20: err(errors, "review_run_scan_cap", "ayni SHA+dal icin 20'den fazla aday; fail-closed"); break
             xjobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, xid)).get("jobs", [])
             steps = next((j for j in xjobs if isinstance(j, dict) and j.get("name") == "review"), {}).get("steps")
             if not isinstance(steps, list): err(errors, "review_steps", "review job adimlari okunamadi"); continue
@@ -260,7 +270,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if (head.get("repo") or {}).get("full_name") != repo: err(errors, "fork_pr", "fork PR provenance desteklenmiyor")
         if head.get("ref") != head_branch: err(errors, "current_head_branch", "guncel PR branch uyusmuyor")
         if base.get("ref") != inside.get("base_ref"): err(errors, "current_base_ref", "guncel PR base ref uyusmuyor")
-    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError, zipfile.BadZipFile) as e:
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError, zipfile.BadZipFile, subprocess.SubprocessError) as e:
         if not errors: err(errors, "api_or_schema", type(e).__name__)
     return errors
 
@@ -281,7 +291,7 @@ def self_test():
     rec = {"report_sha256": hashlib.sha256(report).hexdigest(), "yuksek": 0, "orta": 0, "dusuk": 0,
            "builder": "devin", "builder_model": "bildirilmedi", "reviewer_model": "deepseek-v4.1-flash-free",
            "provenance": {"run_url": "https://github.com/o/r/actions/runs/42", "artifact_id": 11, "artifact_digest": digest, "source_run_id": 7}}
-    run = {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1, "name": "review-" + sha, "display_title": "review-" + sha}
+    run = {"event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": 1, "name": "review-" + sha + "-" + branch, "display_title": "review-" + sha + "-" + branch}
     src = {"event": "pull_request", "path": VERIFY_WORKFLOW, "status": "completed", "conclusion": "failure", "head_sha": sha, "pull_requests": []}
     def jobset(ubuntu="success", windows="success", gate="failure", omit=None, cancelled=False):
         rows = []
@@ -292,16 +302,26 @@ def self_test():
     src_jobs = jobset()
     art = {"id": 11, "workflow_run": {"id": 42}, "expired": False, "digest": digest, "size_in_bytes": len(zdata), "name": inside["artifact_name"]}
     prcur = {"state": "open", "number": 99, "head": {"sha": newhead, "ref": branch, "repo": {"full_name": repo}}, "base": {"sha": newbase, "ref": "master"}}
-    def xrun(rid, attempt=1): return {"id": rid, "name": "review-" + sha, "display_title": "review-" + sha, "event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": attempt}
+    def xrun(rid, attempt=1): return {"id": rid, "name": "review-" + sha + "-" + branch, "display_title": "review-" + sha + "-" + branch, "event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": attempt}
     def xjob(step): return {"jobs": [{"name": "review", "conclusion": "success", "steps": [{"name": "artifact kapanis kimliklerini logla", "conclusion": step}]}]}
+    def pages101(match):
+        def rp(page):
+            rows = [dict(xrun(900 + i), name="other", display_title="other") for i in range(100)] if page == 1 else [match]
+            return {"total_count": 101, "workflow_runs": rows}
+        return rp
+    def capruns(page): return {"total_count": 1001, "workflow_runs": [dict(xrun(2000 + page * 100 + i), name="other", display_title="other") for i in range(100)]}
 
     def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs, cmpx=None,
-             runsx=None, xjobsx=None, xartsx=None, ajobsx=None):
+             runsx=None, xjobsx=None, xartsx=None, ajobsx=None, calls=None, runsfail=None):
         listingx = {"total_count": 1, "artifacts": [artx]} if listingx is None else listingx
         pullsx = [prcur] if pullsx is None else pullsx
         runsx = {"total_count": 0, "workflow_runs": []} if runsx is None else runsx
         def fj(path):
-            if "/actions/workflows/review.yml/runs?" in path: return runsx
+            if calls is not None: calls.append(path)
+            if "/actions/workflows/review.yml/runs?" in path:
+                if runsfail is not None: raise runsfail
+                m = re.search(r"[?&]page=(\d+)", path)
+                return runsx(int(m.group(1)) if m else 1) if callable(runsx) else runsx
             m = re.search(r"/actions/runs/(\d+)/artifacts\?", path)
             if m: return (xartsx or {}).get(int(m.group(1)), {"total_count": 0, "artifacts": []})
             m = re.search(r"/actions/runs/(\d+)/attempts/(\d+)/jobs\?", path)
@@ -325,6 +345,8 @@ def self_test():
             if "/compare/" + base + "..." + sha in path: return cmpx if cmpx is not None else {"files":[{"filename":"x"}]}
             raise AssertionError(path)
         return fj, lambda path: zdatax
+
+    api_counts = {}
 
     def check(name, mut=None, want=0):
         r = json.loads(json.dumps(rec)); kw = {}
@@ -384,6 +406,13 @@ def self_test():
             kw["runsx"] = {"total_count": 1, "workflow_runs": [xrun(77, 2 if mut.startswith("rerun") else 1)]}; kw["xjobsx"] = {77: xjob("skipped" if mut == "run_skip" else "success")}
             kw["xartsx"] = {77: {"total_count": 1, "artifacts": [dict(art, expired=(mut == "run_expired"))]} if mut in ("run_has_artifact", "run_expired", "rerun_after_success", "rerun_after_failure") else {"total_count": 0, "artifacts": []}}
             kw["ajobsx"] = {(77, 1): {"jobs": [{"name": "review", "conclusion": "success" if mut == "rerun_after_success" else "failure"}]}}
+        elif mut in ("page2_missing", "page2_clean"):
+            kw["runsx"] = pages101(xrun(77)); kw["xjobsx"] = {77: xjob("success")}
+            kw["xartsx"] = {77: {"total_count": 1, "artifacts": [art]} if mut == "page2_clean" else {"total_count": 0, "artifacts": []}}
+        elif mut == "run_cap": kw["runsx"] = capruns
+        elif mut == "api403": kw["runsfail"] = OSError("403")
+        elif mut == "api429": kw["runsfail"] = OSError("429")
+        elif mut == "apitimeout": kw["runsfail"] = subprocess.TimeoutExpired("gh api", 60)
         elif mut == "wf_diff":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
@@ -415,9 +444,11 @@ def self_test():
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "status": "removed", "patch": "@@ -1 +0,0 @@\n-modulA 5"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
         repbodyx = kw.pop("reportx", report)
+        calls = []; kw["calls"] = calls
         fj, fb = fake(**kw)
         rp = repbodyx + (b"x" if mut == "report" else b"")
         got = validate(r, rp, repo, decision, sha, branch, fj, fb)
+        api_counts[name] = sum(1 for x in calls if "/actions/workflows/review.yml/runs?" in x)
         ok = bool(got) if want else not got
         print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))
         if not ok: failures.append(name)
@@ -469,7 +500,16 @@ def self_test():
     check("N36 basarili attempt sonrasi rerun artifact'i -> FAIL", "rerun_after_success", 1)
     check("P11 onceki attempt failure idi; rerun artifact'i -> PASS", "rerun_after_failure")
     check("N37 review run adi head SHA tasimiyor -> FAIL", "run_name", 1)
-    total = 47
+    check("N38 ikinci sayfadaki adayin artifact'i silinmis -> FAIL", "page2_missing", 1)
+    check("P12 ikinci sayfadaki adayin artifact'i canli -> PASS", "page2_clean")
+    check("N39 1001 success run ust sinirinda eksik tarama -> FAIL", "run_cap", 1)
+    ok = api_counts.get("P12 ikinci sayfadaki adayin artifact'i canli -> PASS") == 2
+    print(("[OK]   " if ok else "[FAIL] ") + "P13 sayfalama API cagri sayisi 2 (101 run, ikinci sayfa)")
+    if not ok: failures.append("P13")
+    check("N40 review-run listesi API 403 -> FAIL closed", "api403", 1)
+    check("N41 review-run listesi API 429 -> FAIL closed", "api429", 1)
+    check("N42 review-run listesi API zaman asimi -> FAIL closed", "apitimeout", 1)
+    total = 54
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

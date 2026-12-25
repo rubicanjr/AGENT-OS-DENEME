@@ -1,5 +1,5 @@
 name: review
-run-name: review-${{ github.event.workflow_run.head_sha }}
+run-name: review-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.head_branch }}
 
 on:
   workflow_run:
