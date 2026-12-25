@@ -64,11 +64,11 @@ Secrets (Settings -> Secrets and variables -> Actions -> Secrets):
 - `REVIEWER_API_KEY` — birincil saglayici anahtari (deger buraya yazilmaz)
 - `REVIEWER_FALLBACK_API_KEY` — yedek saglayici anahtari (opsiyonel; deger buraya yazilmaz)
 Variables (ayni sayfa -> Variables):
-- `REVIEWER_API_URL` = `https://api.deepseek.com/v1/chat/completions` (ya da `https://100milionseek.top/v1/chat/completions`)
-- `REVIEWER_MODEL` = `deepseek-v4.1-flash-free` (saglayicinin model adi)
+- `REVIEWER_API_URL` = `https://100milionseek.top/v1/chat/completions`
+- `REVIEWER_MODEL` = `deepseek-v4.1-flash-free`
 - `REVIEWER_MAX_TOKENS` = `32768`
-- `REVIEWER_FALLBACK_API_URL` = `https://api.eu.munito.ai/v1/chat/completions` (opsiyonel)
-- `REVIEWER_FALLBACK_MODEL` = yedek saglayicinin model adi (opsiyonel)
+- `REVIEWER_FALLBACK_API_URL` = `https://api.eu.munito.ai/inference/v1/chat/completions` (opsiyonel)
+- `REVIEWER_FALLBACK_MODEL` = `deepseek-ai/deepseek-v4.1-flash-1214` (opsiyonel)
 Kural: yedek uc alan (`_API_URL/_API_KEY/_MODEL`) ya ucu birden tanimli ya hicbiri; kismi tanimda runner fail-closed durur. Ucu de bosken yedeksiz, v7.1 davranisiyla kosar. Anahtarlar yalniz kendi host'una gonderilir.
 BOOTSTRAP: D-281'in kendisi `.github/workflows/**` degistirdiginden kurulum PR'i Actions-kokenli kayitla yesillenemez; kurulum PR'i mevcut `claude`/`deepseek`/`human` bagimsiz review kaydiyla kapanir (harness engeli tasarim geregi). Workflow'u degistiren her mesru PR icin yol budur.
 
