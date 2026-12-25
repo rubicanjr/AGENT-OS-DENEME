@@ -103,6 +103,31 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if not trusted or trusted[0].get("id") != artifact_id:
             err(errors, "artifact_trusted_first", "kayit ilk guvenilir review-workflow artifact'i degil; guvenilmeyen ayni-ad artifact yok sayilir")
 
+        wf = os.path.basename(REVIEW_WORKFLOW)
+        lrun = fetch_json("repos/%s/actions/workflows/%s/runs?event=workflow_run&status=success&per_page=100" % (repo, wf))
+        rows = lrun.get("workflow_runs") or []
+        if lrun.get("total_count", len(rows)) != len(rows): err(errors, "review_runs_page", "review run listesi eksik; fail-closed")
+        for x in rows if isinstance(rows, list) else []:
+            xid = x.get("id") if isinstance(x, dict) else None
+            if type(xid) is not int or reviewed_sha not in ("%s %s" % (x.get("name") or "", x.get("display_title") or "")): continue
+            xjobs = fetch_json("repos/%s/actions/runs/%d/jobs?per_page=100" % (repo, xid)).get("jobs", [])
+            xjob = next((j for j in xjobs if isinstance(j, dict) and j.get("name") == "review"), {})
+            steps = xjob.get("steps")
+            if not isinstance(steps, list): err(errors, "review_steps", "review job adimlari okunamadi"); continue
+            st = [q for q in steps if isinstance(q, dict) and q.get("name") == "artifact kapanis kimliklerini logla"]
+            if len(st) != 1: err(errors, "review_steps", "artifact kapanis adimi eksik/tekrarli"); continue
+            if st[0].get("conclusion") == "skipped": continue  # mesru skip/reuse: artifact uretmez
+            if st[0].get("conclusion") != "success": err(errors, "review_steps", "artifact kapanis adimi success degil"); continue
+            for attempt in range(1, x.get("run_attempt") if type(x.get("run_attempt")) is int else 1):
+                aj = fetch_json("repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100" % (repo, xid, attempt)).get("jobs", [])
+                if any(isinstance(j, dict) and j.get("name") == "review" and j.get("conclusion") == "success" for j in aj):
+                    err(errors, "review_rerun_after_success", "onceki basarili review attempt sonrasi artifact yeniden uretilmis olabilir"); break
+            al = fetch_json("repos/%s/actions/runs/%d/artifacts?per_page=100&name=%s" % (repo, xid, expected_name))
+            ars = al.get("artifacts") or []
+            if al.get("total_count", len(ars)) != len(ars): err(errors, "review_artifact_page", "run artifact listesi eksik")
+            elif not any(isinstance(a, dict) and a.get("name") == expected_name and a.get("expired") is False for a in ars):
+                err(errors, "review_run_artifact_missing", "basarili artifact-ureten review run icin canli artifact yok (silinmis/suresi dolmus)")
+
         zdata = fetch_bytes("repos/%s/actions/artifacts/%d/zip" % (repo, artifact_id))
         if len(zdata) > MAX_ARTIFACT: err(errors, "zip_size", "indirilen zip sinir ustu"); raise ValueError("zip_size")
         if hashlib.sha256(zdata).hexdigest() != digest.split(":", 1)[1]: err(errors, "zip_digest", "indirilen zip digest ile API digest farkli")
@@ -271,11 +296,22 @@ def self_test():
     src_jobs = jobset()
     art = {"id": 11, "workflow_run": {"id": 42}, "expired": False, "digest": digest, "size_in_bytes": len(zdata), "name": inside["artifact_name"]}
     prcur = {"state": "open", "number": 99, "head": {"sha": newhead, "ref": branch, "repo": {"full_name": repo}}, "base": {"sha": newbase, "ref": "master"}}
+    def xrun(rid, attempt=1): return {"id": rid, "name": "review-" + sha, "display_title": "review-" + sha, "event": "workflow_run", "path": REVIEW_WORKFLOW, "status": "completed", "conclusion": "success", "run_attempt": attempt}
+    def xjob(step): return {"jobs": [{"name": "review", "conclusion": "success", "steps": [{"name": "artifact kapanis kimliklerini logla", "conclusion": step}]}]}
 
-    def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs, cmpx=None):
+    def fake(runx=run, artx=art, zdatax=zdata, srcx=src, prx=prcur, listingx=None, pullsx=None, failrun=False, trusted_ids=(42,), srcjobsx=src_jobs, cmpx=None,
+             runsx=None, xjobsx=None, xartsx=None, ajobsx=None):
         listingx = {"total_count": 1, "artifacts": [artx]} if listingx is None else listingx
         pullsx = [prcur] if pullsx is None else pullsx
+        runsx = {"total_count": 0, "workflow_runs": []} if runsx is None else runsx
         def fj(path):
+            if "/actions/workflows/review.yml/runs?" in path: return runsx
+            m = re.search(r"/actions/runs/(\d+)/artifacts\?", path)
+            if m: return (xartsx or {}).get(int(m.group(1)), {"total_count": 0, "artifacts": []})
+            m = re.search(r"/actions/runs/(\d+)/attempts/(\d+)/jobs\?", path)
+            if m: return (ajobsx or {}).get((int(m.group(1)), int(m.group(2))), {"jobs": []})
+            m = re.search(r"/actions/runs/(\d+)/jobs\?", path)
+            if m and xjobsx and int(m.group(1)) in xjobsx: return xjobsx[int(m.group(1))]
             if failrun and path.endswith("/42"): raise OSError("503")
             if path.endswith("/42"): return runx
             if path.endswith("/42/jobs?per_page=100"): return {"jobs": [{"name": "review", "conclusion": "success"}]}
@@ -303,6 +339,12 @@ def self_test():
             zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
             kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
             r["provenance"]["artifact_digest"] = dg
+        def mutrep(repbody):
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", repbody); z.writestr("provenance.json", json.dumps(inside))
+            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
+            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
+            r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
         if mut == "run_event": kw["runx"] = dict(run, event="workflow_dispatch")
         elif mut == "artifact_run": kw["artx"] = dict(art, workflow_run={"id": 43}); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
         elif mut == "tamper_zip": kw["zdatax"] = zdata[:-1] + b"0"
@@ -321,36 +363,14 @@ def self_test():
             old = dict(art, id=10, workflow_run={"id": 10})
             kw["listingx"] = {"total_count": 2, "artifacts": [old, art]}; kw["trusted_ids"] = (10, 42)
         elif mut == "verdict": r["yuksek"] = 1
-        elif mut == "kanit":
-            inn = dict(inside); inn["kanit"] = []
-            zb = io.BytesIO()
-            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inn))
-            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
-            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
-            r["provenance"]["artifact_digest"] = dg
-        elif mut == "cpol":
-            inn = dict(inside); inn["context_policy"] = [{"path": "x", "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": True}]
-            zb = io.BytesIO()
-            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inn))
-            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
-            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
-            r["provenance"]["artifact_digest"] = dg
+        elif mut == "kanit": mutprov(lambda inn: inn.__setitem__("kanit", []))
+        elif mut == "cpol": mutprov(lambda inn: inn.__setitem__("context_policy", [{"path": "x", "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": True}]))
         elif mut in ("quote", "bold"):
             repbody = report + (b"ornek alinti: `YUKSEK: 9 ORTA: 9 DUSUK: 9` metin icinde\n" if mut == "quote" else b"")
             if mut == "bold": repbody = repbody.replace(b"YUKSEK: 0 ORTA: 0 DUSUK: 0", b"**YUKSEK: 0 ORTA: 0 DUSUK: 0**", 1)
-            zb = io.BytesIO()
-            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", repbody); z.writestr("provenance.json", json.dumps(inside))
-            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
-            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
-            r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
+            mutrep(repbody)
         elif mut == "model_record": r["reviewer_model"] = "actions/review-workflow"
-        elif mut == "model_report":
-            repbody = report.replace(b"reviewer_model: deepseek-v4.1-flash-free", b"reviewer_model: actions/review-workflow", 1)
-            zb = io.BytesIO()
-            with zipfile.ZipFile(zb, "w") as z: z.writestr("review.md", repbody); z.writestr("provenance.json", json.dumps(inside))
-            zd = zb.getvalue(); dg = "sha256:" + hashlib.sha256(zd).hexdigest()
-            kw["zdatax"] = zd; kw["artx"] = dict(art, digest=dg, size_in_bytes=len(zd)); kw["listingx"] = {"total_count": 1, "artifacts": [kw["artx"]]}
-            r["provenance"]["artifact_digest"] = dg; r["report_sha256"] = hashlib.sha256(repbody).hexdigest(); kw["reportx"] = repbody
+        elif mut == "model_report": mutrep(report.replace(b"reviewer_model: deepseek-v4.1-flash-free", b"reviewer_model: actions/review-workflow", 1))
         elif mut == "verifier_bad": mutprov(lambda inn: inn.__setitem__("verifier_template_facts", [{"path": "scripts/office_verifier_d999.ps1", "byte_equal": False, "gate_compatible": False, "sha256": "f" * 64}]))
         elif mut == "verifier_custom": mutprov(lambda inn: inn.__setitem__("verifier_template_facts", [{"path": "scripts/office_verifier_d999.ps1", "byte_equal": False, "gate_compatible": True, "sha256": "f" * 64}]))
         elif mut == "source_gate_failure": kw["srcx"] = dict(src, conclusion="failure"); kw["srcjobsx"] = jobset(gate="failure")
@@ -363,6 +383,10 @@ def self_test():
         elif mut == "partsum": mutprov(lambda inn: inn["parts"][0].__setitem__("yuksek", 1))
         elif mut == "ambiguous": kw["pullsx"] = [prcur, dict(prcur, number=100)]
         elif mut == "paged": kw["listingx"] = {"total_count": 101, "artifacts": [art]}
+        elif mut in ("run_missing", "run_skip", "run_has_artifact", "run_expired", "rerun_after_success", "rerun_after_failure"):
+            kw["runsx"] = {"total_count": 1, "workflow_runs": [xrun(77, 2 if mut.startswith("rerun") else 1)]}; kw["xjobsx"] = {77: xjob("skipped" if mut == "run_skip" else "success")}
+            kw["xartsx"] = {77: {"total_count": 1, "artifacts": [dict(art, expired=(mut == "run_expired"))]} if mut in ("run_has_artifact", "run_expired", "rerun_after_success", "rerun_after_failure") else {"total_count": 0, "artifacts": []}}
+            kw["ajobsx"] = {(77, 1): {"jobs": [{"name": "review", "conclusion": "success" if mut == "rerun_after_success" else "failure"}]}}
         elif mut == "wf_diff":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/review.yml", "patch": "@@ -1 +1 @@\n-name: a\n+name: b"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", ".github/workflows/review.yml"]))
@@ -441,7 +465,13 @@ def self_test():
     check("N31 ci_verify harf-farki rename -> FAIL", "cv_case", 1)
     check("N32 regresyon baska ada tasinirsa -> FAIL", "reg_renamed", 1)
     check("N33 regresyon removed -> FAIL", "reg_removed", 1)
-    total = 40
+    check("N34 basarili review run artifact'i silinmis -> FAIL", "run_missing", 1)
+    check("P9 mesru skip/reuse run artifact uretmez -> PASS", "run_skip")
+    check("P10 artifact-ureten run'in canli artifact'i var -> PASS", "run_has_artifact")
+    check("N35 basarili review run artifact'i expired -> FAIL", "run_expired", 1)
+    check("N36 basarili attempt sonrasi rerun artifact'i -> FAIL", "rerun_after_success", 1)
+    check("P11 onceki attempt failure idi; rerun artifact'i -> PASS", "rerun_after_failure")
+    total = 46
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 
