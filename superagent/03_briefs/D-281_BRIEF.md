@@ -65,7 +65,7 @@ Secrets (Settings -> Secrets and variables -> Actions -> Secrets):
 - `REVIEWER_FALLBACK_API_KEY` — yedek saglayici anahtari (opsiyonel; deger buraya yazilmaz)
 Variables (ayni sayfa -> Variables):
 - `REVIEWER_API_URL` = `https://100milionseek.top/v1/chat/completions`
-- `REVIEWER_MODEL` = `deepseek-v4.1-flash-free`
+- `REVIEWER_MODEL` = `deepseek-v4.1-flash-free` (saglayicinin model adi)
 - `REVIEWER_MAX_TOKENS` = `32768`
 - `REVIEWER_FALLBACK_API_URL` = `https://api.eu.munito.ai/inference/v1/chat/completions` (opsiyonel)
 - `REVIEWER_FALLBACK_MODEL` = `deepseek-ai/deepseek-v4.1-flash-1214` (opsiyonel)
