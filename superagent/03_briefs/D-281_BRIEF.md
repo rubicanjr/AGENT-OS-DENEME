@@ -56,7 +56,21 @@ Fork PR destegi, PR kodunu calistiran review, artifact attestation zorunlulugu, 
 ## v7.2 EK (harness engeli + saglayici yedegi)
 1) IS AKISI ENGELI: Actions-kokenli inceleme kaydi, reviewed_sha'daki `.github/workflows/**` ya da `scripts/ci_verify.sh`/`scripts/ci_verify.ps1` icerigi base'den farkliysa GECERSIZdir (validator: harness_diff; runner: API'ye gitmeden harness_error ile durur). Olcum: verify.yml ubuntu/windows job'lari PR checkout'undaki `scripts/ci_verify.sh|.ps1`'i kosar (verify.yml:36/50); PR bu script'leri bosaltirsa ubuntu/windows sahte yesil uretebilir — bu yuzden bu dosyalarin HER degisimi Actions yolu icin engellenir. `scripts/ci_regression.txt` icin en dar kural: salt-ekleme serbest (mesru kararlar regresyona satir ekler, kilitlenmez), satir silme/degistirme engellenir (validator compare patch'i uzerinden; patch alani yoksa fail-closed). WORKFLOW'U MESRU DEGISTIREN PR'IN YOLU: Actions-kokenli kayit kullanilamaz; mevcut `claude`/`deepseek`/`human` bagimsiz review kaydi ile kapanir (D-218/D-220 sozlesmesi degismez).
 2) SAGLAYICI YEDEGI: istege bagli `REVIEWER_FALLBACK_API_URL/_API_KEY/_MODEL` (ucu birden ya da hicbiri; kismi tanim fail-closed). Izinli hostlara `api.eu.munito.ai` eklendi. 429/5xx/akis kopmasi/yarim akista digerine gecer; ikisi de duserse butce icinde yeniden dener; TOTAL_BUDGET/BUDGET/deneme sinirlari korunur. 401/402/403/quota: o saglayici kosu boyunca kapanir (parca-parca paylasilan kapanma kumesi). Her anahtar YALNIZ kendi host'una gider (F2 yakalanan-baslik testi). Artifact/provenance `reviewer_model` gercekten yanit veren modeldir; parcalar iki saglayiciya bolunurse `karma:<model1>+<model2>` yazilir. Yedek tanimsizken davranis v7.1 ile ayni (tek saglayici dogrudan call_reviewer).
-LIMIT GINCELLEME (supersession onerisi): review_runner.py 1380 (onceki limit 1210; +170: failover+harness+testler), review_provenance.py 419 (onceki 410; +9: harness kontrolleri). Test satirlari urun koduyla ayni dosyada.
+LIMIT GINCELLEME (supersession onerisi): review_runner.py v7.3 1469 (allowlist 1520, pay 51), review_provenance.py v7.3 450 (allowlist 480, pay 30); artisin tamami failover+harness+self-test satirlari. Test satirlari urun koduyla ayni dosyada.
+
+
+## KURULUM (GitHub repo ayarlari; kullanici girer)
+Secrets (Settings -> Secrets and variables -> Actions -> Secrets):
+- `REVIEWER_API_KEY` — birincil saglayici anahtari (deger buraya yazilmaz)
+- `REVIEWER_FALLBACK_API_KEY` — yedek saglayici anahtari (opsiyonel; deger buraya yazilmaz)
+Variables (ayni sayfa -> Variables):
+- `REVIEWER_API_URL` = `https://api.deepseek.com/v1/chat/completions` (ya da `https://100milionseek.top/v1/chat/completions`)
+- `REVIEWER_MODEL` = `deepseek-v4.1-flash-free` (saglayicinin model adi)
+- `REVIEWER_MAX_TOKENS` = `32768`
+- `REVIEWER_FALLBACK_API_URL` = `https://api.eu.munito.ai/v1/chat/completions` (opsiyonel)
+- `REVIEWER_FALLBACK_MODEL` = yedek saglayicinin model adi (opsiyonel)
+Kural: yedek uc alan (`_API_URL/_API_KEY/_MODEL`) ya ucu birden tanimli ya hicbiri; kismi tanimda runner fail-closed durur. Ucu de bosken yedeksiz, v7.1 davranisiyla kosar. Anahtarlar yalniz kendi host'una gonderilir.
+BOOTSTRAP: D-281'in kendisi `.github/workflows/**` degistirdiginden kurulum PR'i Actions-kokenli kayitla yesillenemez; kurulum PR'i mevcut `claude`/`deepseek`/`human` bagimsiz review kaydiyla kapanir (harness engeli tasarim geregi). Workflow'u degistiren her mesru PR icin yol budur.
 
 ## CIKTI
 Dosya satir+SHA256 raporu; commit/verify/denetim BUILDER isi degildir. Bu taslak prototip kanitidir; karar numarasi ve FULL_SECURE sonrasi uygulanir. Gecis: bootstrap PR shadow+dis bagimsiz review ile girer; github-actions kayitlari olculur ama legacy kritik reviewer kapanmaz. zorunlu=true ayri etkinlestirme kararidir ve o PR artik Actions artifact ile kapanabilir.

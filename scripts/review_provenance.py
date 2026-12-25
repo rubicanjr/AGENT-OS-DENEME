@@ -188,15 +188,22 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             if len(cfs) >= 300: err(errors, "compare_files", "compare dosya listesi eksik olabilir")
             expected = []
             wf_block, reg_blocked = False, False
+            def harness_yol(p):
+                if not isinstance(p, str): return False
+                if p.startswith(".github/workflows/"): return True
+                return p.casefold() in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1")
             for f in cfs:
                 if isinstance(f, dict) and isinstance(f.get("filename"), str):
                     fn = f["filename"]
                     expected.append(fn)
-                    if isinstance(f.get("previous_filename"), str) and f.get("previous_filename") != f.get("filename"): expected.append(f["previous_filename"])
-                    if fn.startswith(".github/workflows/") or fn in ("scripts/ci_verify.sh", "scripts/ci_verify.ps1"): wf_block = True
-                    if fn == "scripts/ci_regression.txt":
+                    prev = f.get("previous_filename")
+                    if isinstance(prev, str) and prev != fn: expected.append(prev)
+                    status = f.get("status")
+                    if harness_yol(fn) or harness_yol(prev): wf_block = True
+                    reg_hit = fn.casefold() == "scripts/ci_regression.txt" or (isinstance(prev, str) and prev.casefold() == "scripts/ci_regression.txt")
+                    if reg_hit:
                         patch = f.get("patch")
-                        if not isinstance(patch, str): reg_blocked = True
+                        if status in ("renamed", "removed") or not isinstance(patch, str): reg_blocked = True
                         else:
                             removed = [l for l in patch.splitlines() if l.startswith("-") and not l.startswith("---")]
                             if removed: reg_blocked = True
@@ -368,6 +375,24 @@ def self_test():
         elif mut == "reg_nopatch":
             kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt"}]}
             mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
+        elif mut == "wf_renamed_away":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "masum.yml", "status": "renamed", "previous_filename": ".github/workflows/verify.yml", "patch": "@@ -1 +1 @@\n-a\n+b"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "masum.yml", ".github/workflows/verify.yml"]))
+        elif mut == "wf_renamed_into":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": ".github/workflows/verify.yml", "status": "renamed", "previous_filename": "masum.yml", "patch": "@@ -1 +1 @@\n-a\n+b"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "masum.yml", ".github/workflows/verify.yml"]))
+        elif mut == "wf_removed":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_verify.sh", "status": "removed", "patch": "@@ -1 +0,0 @@\n-exit 0"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_verify.sh"]))
+        elif mut == "cv_case":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/CI_Verify.sh", "status": "renamed", "previous_filename": "scripts/ci_verify.sh", "patch": "@@ -1 +1 @@\n-a\n+b"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/CI_Verify.sh", "scripts/ci_verify.sh"]))
+        elif mut == "reg_renamed":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/reg_yeni.txt", "status": "renamed", "previous_filename": "scripts/ci_regression.txt", "patch": "@@ -1 +1 @@\n modulA 5"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/reg_yeni.txt", "scripts/ci_regression.txt"]))
+        elif mut == "reg_removed":
+            kw["cmpx"] = {"files": [{"filename": "x"}, {"filename": "scripts/ci_regression.txt", "status": "removed", "patch": "@@ -1 +0,0 @@\n-modulA 5"}]}
+            mutprov(lambda inn: inn["parts"][0].__setitem__("paths", ["x", "scripts/ci_regression.txt"]))
         repbodyx = kw.pop("reportx", report)
         fj, fb = fake(**kw)
         rp = repbodyx + (b"x" if mut == "report" else b"")
@@ -410,7 +435,13 @@ def self_test():
     check("N26 regresyondan satir silen kayit -> FAIL", "reg_del", 1)
     check("P8 regresyona salt-ekleme degisikligi -> PASS", "reg_add")
     check("N27 regresyon patch alani yoksa fail-closed -> FAIL", "reg_nopatch", 1)
-    total = 34
+    check("N28 workflow baska ada TASINIRSA (renamed-away) -> FAIL", "wf_renamed_away", 1)
+    check("N29 baska ad workflow'a TASINIRSA (renamed-into) -> FAIL", "wf_renamed_into", 1)
+    check("N30 ci_verify.sh removed -> FAIL", "wf_removed", 1)
+    check("N31 ci_verify harf-farki rename -> FAIL", "cv_case", 1)
+    check("N32 regresyon baska ada tasinirsa -> FAIL", "reg_renamed", 1)
+    check("N33 regresyon removed -> FAIL", "reg_removed", 1)
+    total = 40
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

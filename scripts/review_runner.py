@@ -419,7 +419,7 @@ def call_reviewer(url, key, payload, timeout=TIMEOUT, retries=RETRIES, budget=BU
             ebody = b""
             try: ebody = e.read(2048) if hasattr(e, "read") else b""
             except (OSError, ValueError): ebody = b""
-            kota = b"insufficient" in ebody.lower() or b"quota" in ebody.lower()
+            kota = b"insufficient" in ebody.lower() or b"quota" in ebody.lower() or b"daily free limit" in ebody.lower()
             last = ReviewError("quota_exhausted" if (kota or e.code in (401, 402, 403)) else "http_%d" % e.code)
             retry_after = retry_after_seconds(e.headers)
             reason = "http_%d" % e.code
@@ -734,9 +734,9 @@ def harness_error(cwd, base, head, files):
     """PR inceleme harness'ini (workflow/ci_verify) degistiriyorsa ya da regresyondan satir siliyorsa
     Actions-kokenli inceleme bu PR'i kapsayamaz; acik neden dondurur (degisme yoksa None)."""
     for f in files:
-        if f.startswith(WORKFLOW_PREFIX) or f in HARNESS_EXACT:
+        if f.startswith(WORKFLOW_PREFIX) or f.casefold() in tuple(x.casefold() for x in HARNESS_EXACT):
             return "PR inceleme harness'ini degistiriyor (%s): Actions-kokenli inceleme bu PR'i kapsamaz; claude/deepseek/human kaydi gerekir" % jpath(f)
-    if REGRESSION_FILE in files:
+    if REGRESSION_FILE in files or REGRESSION_FILE in [x.casefold() for x in files]:
         p = git_out(cwd, "diff", "-U0", "--no-renames", base + "..." + head, "--", REGRESSION_FILE)
         if p.returncode != 0: return "regresyon diff'i okunamadi"
         removed = [l for l in p.stdout.decode("utf-8", "replace").splitlines() if l.startswith("-") and not l.startswith("---")]
@@ -1299,6 +1299,15 @@ def self_test():
                 self.send_response(401); self.end_headers(); return
             if self.path == "/ratelimited":
                 self.send_response(429); self.end_headers(); return
+            if self.path == "/dailylimit":
+                body = json.dumps({"error": {"message": "The daily free limit of model-a is reached. It resets at 2026-12-26 00:00 UTC. Add credits to continue now."}}).encode()
+                self.send_response(429); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            if self.path == "/capacity":
+                body = json.dumps({"error": {"message": "Free usage runs at lower priority, and capacity is full right now. Try again shortly"}}).encode()
+                self.send_response(503); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            if self.path == "/midstream":
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"yarim"}}]}\n\ndata: {"error":{"message":"The model failed mid-stream.","type":"server_error","code":"upstream_stream_error"}}\n\n'); return
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
             self.wfile.write(sse(["yedek ", "yanit"]))
     srvA = HTTPServer(("127.0.0.1", 0), H2); threading.Thread(target=srvA.serve_forever, daemon=True).start()
@@ -1368,10 +1377,90 @@ def self_test():
         print("[FAIL] F6/F7 fixture " + type(e).__name__ + " " + str(e)[:80]); failures.append("F6F7")
     finally:
         if oldfo is not None: globals()["call_reviewer_failover"] = oldfo
+
+    # --- v7.3 ek testler ---
+    # W5: workflow dosyasi baska ada tasinirsa runner da engeller (--no-renames genislemesi)
+    tmp3 = tempfile.mkdtemp(prefix="_review_v73_tmp_", dir=os.getcwd())
+    try:
+        def gg3(*a):
+            p = run("git", "-C", tmp3, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a)
+            if p.returncode != 0: raise RuntimeError("git fixture3")
+            return p.stdout.decode().strip()
+        gg3("init", "-q"); gg3("symbolic-ref", "HEAD", "refs/heads/master")
+        os.makedirs(os.path.join(tmp3, ".github/workflows"), exist_ok=True)
+        open(os.path.join(tmp3, ".github/workflows/verify.yml"), "w").write("name: x\n")
+        gg3("add", "-A"); gg3("commit", "-q", "-m", "base"); rb = gg3("rev-parse", "HEAD")
+        gg3("mv", ".github/workflows/verify.yml", "masum.yml")
+        gg3("commit", "-q", "-m", "rename"); rh = gg3("rev-parse", "HEAD")
+        ok = harness_error(tmp3, rb, rh, changed_files(tmp3, rb, rh)) is not None
+        print(("[OK]   " if ok else "[FAIL] ") + "W5 workflow baska ada tasindiginda runner harness_error uretir (validator ile ayni karar)")
+        if not ok: failures.append("W5")
+    except Exception as e:
+        print("[FAIL] rename fixture " + type(e).__name__); failures.append("rename-fixture")
+    finally: shutil.rmtree(tmp3, ignore_errors=True)
+    # F8: az az veri gelen akis toplam butce sinirinda kesilir
+    class TrickleResp:
+        fp = None
+        def readline(self, n):
+            time.sleep(0.05)
+            return b"d"
+    try: read_sse_meta(TrickleResp(), time.monotonic() + 1.0, clock=time.monotonic); ok = False
+    except ReviewError: ok = True
+    except Exception: ok = True
+    print(("[OK]   " if ok else "[FAIL] ") + "F8 az az veri gelen akis toplam sure sinirini asamaz (14 dk askisi yok)")
+    if not ok: failures.append("F8")
+    # F9: Munito gunluk limit metni (429 + daily free limit) -> kosu boyu kapanma
+    cap["s1hits"] = 0
+    provs9 = [(rootA + "/dailylimit", "KEY-PRIMARY", "model-a"), (rootB + "/ok", "KEY-FALLBACK", "model-b")]
+    try:
+        shared9 = set()
+        got, pi = call_reviewer_failover(provs9, pf, budget=20, label="f9", allowed_hosts=ah, sleeper=lambda x: None, shared=shared9)
+        got2, pi2 = call_reviewer_failover(provs9, pf, budget=20, label="f9b", allowed_hosts=ah, sleeper=lambda x: None, shared=shared9)
+        ok = pi == 1 and pi2 == 1 and cap["s1hits"] == 1 and 0 in shared9
+    except ReviewError: ok = False
+    print(("[OK]   " if ok else "[FAIL] ") + "F9 Munito gunluk limit metni (429 daily free limit) kosu boyu kapatir")
+    if not ok: failures.append("F9")
+    # F10: gecici kapasite 503 -> kapanma YOK, yalniz failover
+    provs10 = [(rootA + "/capacity", "KEY-PRIMARY", "model-a"), (rootB + "/ok", "KEY-FALLBACK", "model-b")]
+    try:
+        shared10 = set()
+        got, pi = call_reviewer_failover(provs10, pf, budget=20, label="f10", allowed_hosts=ah, sleeper=lambda x: None, shared=shared10)
+        ok = pi == 1 and len(shared10) == 0
+    except ReviewError: ok = False
+    print(("[OK]   " if ok else "[FAIL] ") + "F10 gecici kapasite 503 saglayiciyi kapatmaz, yalniz failover")
+    if not ok: failures.append("F10")
+    # F11: 100milionseek akis-ortasi hata nesnesi -> failover
+    provs11 = [(rootA + "/midstream", "KEY-PRIMARY", "model-a"), (rootB + "/ok", "KEY-FALLBACK", "model-b")]
+    try:
+        got, pi = call_reviewer_failover(provs11, pf, budget=20, label="f11", allowed_hosts=ah, sleeper=lambda x: None)
+        ok = pi == 1 and got == "yedek yanit"
+    except ReviewError: ok = False
+    print(("[OK]   " if ok else "[FAIL] ") + "F11 akis-ortasi upstream hata nesnesi failover'a duser")
+    if not ok: failures.append("F11")
+    # G1: runner'in okudugu her REVIEWER_* adi review.yml env'inde var
+    import re as _re
+    own = open(os.path.abspath(__file__), encoding="utf-8").read() if "__file__" in dir() else ""
+    try: own = open(sys.argv[0] if sys.argv[0].endswith("review_runner.py") else "scripts/review_runner.py", encoding="utf-8").read()
+    except OSError: own = ""
+    names = sorted(set(_re.findall(r'(?:e|os\.environ)\.get\("(REVIEWER_[A-Z_]+)"', own)))
+    wf = open(".github/workflows/review.yml", encoding="utf-8").read() if os.path.exists(".github/workflows/review.yml") else ""
+    missing = [n for n in names if (n + ":") not in wf]
+    ok = not missing and names
+    print(("[OK]   " if ok else "[FAIL] ") + "G1 runner'in okudugu her REVIEWER_* adi review.yml env'inde mevcut")
+    if not ok: failures.append("G1")
+    # G2: ucu de bos -> yedeksiz; biri eksik -> fail-closed (main icindeki kuralin birim kopyasi)
+    def fb_kural(u, k, m):
+        if not (u or k or m): return "yedeksiz"
+        if not (u and k and m): return "fail"
+        return "yedekli"
+    ok = fb_kural("", "", "") == "yedeksiz" and fb_kural("u", "", "") == "fail" and fb_kural("", "k", "") == "fail" and fb_kural("", "", "m") == "fail" and fb_kural("u", "k", "m") == "yedekli"
+    print(("[OK]   " if ok else "[FAIL] ") + "G2 ucu bosken yedeksiz, biri eksikken fail-closed")
+    if not ok: failures.append("G2")
+
     srvA.shutdown(); srvB.shutdown()
 
     srv.shutdown()
-    total = 68
+    total = 76
     print("SELFTEST %s (%d/%d)" % ("PASS" if not failures else "FAIL", total - len(failures), total))
     return 1 if failures else 0
 

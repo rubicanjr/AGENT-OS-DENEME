@@ -33,6 +33,9 @@ jobs:
           REVIEWER_API_URL: ${{ vars.REVIEWER_API_URL }}
           REVIEWER_MODEL: ${{ vars.REVIEWER_MODEL }}
           REVIEWER_MAX_TOKENS: ${{ vars.REVIEWER_MAX_TOKENS }}
+          REVIEWER_FALLBACK_API_KEY: ${{ secrets.REVIEWER_FALLBACK_API_KEY }}
+          REVIEWER_FALLBACK_API_URL: ${{ vars.REVIEWER_FALLBACK_API_URL }}
+          REVIEWER_FALLBACK_MODEL: ${{ vars.REVIEWER_FALLBACK_MODEL }}
         run: python3 scripts/review_runner.py
       - id: yukle
         if: steps.uret.outputs.skip != 'true'
