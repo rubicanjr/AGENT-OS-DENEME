@@ -1,40 +1,49 @@
-# D-281 RAPOR — review provenance (harness engeli + saglayici yedegi)
+# D-281 RAPOR — review provenance v7.4 (golge mod + artifact silme fail-closed)
 
-Hedef: korunan-yol review kaydinin GitHub Actions `workflow_run` artifact'inden provenance zinciriyle `ci_gate.py` tarafindan mekanik dogrulanmasi; PR kodu hic calistirilmaz. v7.3: harness engeli (workflow/ci_verify degisimi kaydi gecersiz kilar, regresyon salt-ekleme serbest) ve istege bagli saglayici yedegi (failover + kosu-boyu kapanma).
+Hedef: Actions `workflow_run` artifact provenance'ini mekanik olcmek; PR kodunu calistirmamak. v7.4 DeepSeek c0d6ff4 incelemesindeki Y-1/Y-2 ve B2 olcumlerine yanittir. Actions kaydi golge moddadur; korunan yolu tek basina acmaz. Bu rapor v7.4 icin bagimsiz inceleme sonucu UYDURMAZ.
 
-## Dosya tablosu (satir / sha256-ilk16 / yol) — brief KURULUM duzeltmesi (c0d6ff4) uygulanmis hal; kod dosyalari c45dd15 ile ayni
+## Dosya tablosu (satir / sha256-ilk16 / yol)
 | satir | sha256 | yol |
 |---|---|---|
-| 54 | b50b746cadf6662d | .github/workflows/review.yml |
+| 55 | bc7e80d4c5ba5df4 | .github/workflows/review.yml |
 | 111 | d022fb8eebd7b267 | .github/workflows/verify.yml |
-| 1469 | e0e9f091395004e5 | scripts/review_runner.py |
-| 450 | 7caab025725c8f3f | scripts/review_provenance.py |
-| 163 | 7f0c4492564f23ec | scripts/review_closing.py |
+| 1518 | e045cf45a673a532 | scripts/review_runner.py |
+| 477 | 2ce4bdb33f4ce9c7 | scripts/review_provenance.py |
+| 163 | 84f4b5c11c0347 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
-| 1067 | 59eb2aec7c2d44e1 | scripts/ci_gate.py |
+| 1068 | cbfadddfa8f4ad02 | scripts/ci_gate.py |
 | 88 | 41bfa48d81bb78f4 | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
-| 12 | a94c2644bf2317b1 | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 76 | f058cef950528a1d | superagent/03_briefs/D-281_BRIEF.md (KURULUM duzeltmesi uygulanmis: birincil 100milionseek.top deepseek-v4.1-flash-free; yedek api.eu.munito.ai/inference deepseek-ai/deepseek-v4.1-flash-1214) |
-| 39 | a46edc5307a4a0a8 | superagent/03_briefs/D-281_allowlist.json |
-| 363 | c20f9bc2db3e6653 | superagent/00_charter/DECISION_LOG.md |
+| 12 | fe60059f5558c443 | superagent/00_charter/REVIEWER_REGISTRY.json |
+| 61 | 2cb7d5f81775b696 | superagent/03_briefs/D-281_BRIEF.md |
+| 40 | c742978a7c02f1b0 | superagent/03_briefs/D-281_allowlist.json |
+| 17 | 1ef6484ac671ade0 | superagent/04_docs_memory_context/qa_reports/D-281.json |
+| 363 | cd2e4df212f33c76 | superagent/00_charter/DECISION_LOG.md |
 
-## Olcumler (Linux, sahte API/saglayici; gercek API ve Windows UNVERIFIED)
-- `review_runner.py --self-test` 76/76 PASS (W1-W5 harness+rename, F1-F11 failover/kota/kapasite/akis-siniri, G1-G2 env-esleme).
-- `review_provenance.py --self-test` 40/40 PASS (N25-N33 harness/rename/removed/regresyon).
-- `review_closing.py --self-test` 6/6; `ci_gate.py --self-test` 113/113 PASS.
-- Mutasyonlar 8/8 yakalaniyor (review_v7x_mutasyon.py: harness, failover, anahtar karistirma, validator kontrolleri, previous_filename, gunluk-limit).
-- Tam dongu provasi (runner.main -> artifact -> closing -> validate) 6/6 PASS; birincil 503'te yedekten yanit, artifact reviewer_model=model-b.
-- `ci_gate --base 3913d591 --head c45dd15 --branch d-281-v72`: TEK FAIL = inceleme kaydi eksik (beklenen); baska FAIL yok.
-- Once-FAIL repro'lari: v7.1 iki boslugu da kabul ediyordu; v7.2 renamed-away workflow'u ve gunluk-limit metnini kaciriyordu, review.yml'de fallback env yoktu.
+## v7.4 uygulanan duzeltmeler
+1. B2 failover: `Retry-After` artik `ReviewError.retry_after` ile failover katmanina tasir; saglayici bazli `not_before`, yoksa 60/180 artan bekleme, diger saglayiciya hemen gecis, butceye sigmayan bekleyiste anlamli fail-closed. Tek-saglayici yolu degismez. Kapanis yollari modele gonderilmez; manifestte yalniz olgu olarak bildirilir.
+2. Y-1 golge mod: `ci_gate.py` kritik PR'da `reviewer=github-actions` ve `zorunlu=false` ise FAIL verir. Negatif test AP1: Actions kaydi + korunan yol + golge -> FAIL. AP7 `zorunlu=true` fixture'i provenance OK iken PASS kalir. Y-1 kapandi denmez; etkisi golge modla sinirli, `[CAPABILITY_GAP: prompt_injection]` acik.
+3. Y-2 artifact silme: `review.yml` run-name'e kaynak head SHA yazilir. Validator ayni SHA'li success review run'larini tarar; artifact-ureten run'da canli exact-name artifact yoksa/expired ise FAIL, onceki attempt success sonrasi rerun artifact'i varsa FAIL. Kapanis adimi `skipped` olan mesru skip/reuse run'i artifact uretmedigi icin PASS kalir.
 
-## TRAP / durustluk
-- Bagimsiz on inceleme: bu karar FULL_SECURE kapsaminda; DeepSeek tam incelemesi teslimde BASLADI, sonucu bu rapora sonradan islenir. Kendi calismam bagimsiz inceleme sayilmaz.
-- Gevsetilen test YOK; F3 gercek davranisa sikistirildi (iki ardisik cagri). Limit supersession beyani: review_runner 1520, review_provenance 480 (allowlist'te).
-- commit/verify/denetim BUILDER isi degildir; merge kullanicinindir.
+## Test olcumleri (Linux, sahte API/saglayici)
+- `python3 scripts/review_provenance.py --self-test`: 46/46 PASS; N34 silinmis artifact FAIL, N35 expired artifact FAIL, N36 onceki success attempt rerun FAIL, P9/P10/P11 mesru skip/artifact/failed-rerun PASS.
+- Mutasyon: `review_run_artifact_missing` kontrolu kaldirilan kopya `rc=1`, N34/N35 FAIL, toplam 44/46; kontroller teste bagli.
+- `python3 scripts/review_runner.py --self-test`: 81/81 PASS.
+- `python3 scripts/ci_gate.py --self-test`: 113/113 PASS.
+- `python3 scripts/review_closing.py --self-test`: 6/6 PASS; C5 zorunlu=true fixture, golge-mod red testi ci_gate AP1.
+- Tam `scripts/ci_regression.txt`: 34/34 PASS (ayrinti teslim raporunda).
+- `ci_gate --base 65afb9cb`: son commit sonrasinda teslim raporunda; beklenen tek neden bagimsiz inceleme kaydinin olmamasi.
+- Node/Windows/gercek API/gercek Actions: bu VM'de node yok; UNVERIFIED.
+
+## O/D bulgularinin olcumu
+- O-1 ORTA: gate yalniz pull_request kosar (`verify.yml:51-52`); push'ta `ci_gate.py:629-631` bilincli PASS. Direct-push sonrasi PR baglami olmadigi icin kucuk workflow duzeltmesi anlamli denetim uretmez; stable promote direct-push'u reddeder (`verify.yml:99-103`). Branch protection esas kontrol, admin muafiyeti `[CAPABILITY_GAP: admin_bypass]`.
+- O-2 ORTA: Private Free ortamda artifact attestation/environment required reviewers yok; golge mod etkiyi sinirlar ama plan ozelligi gap'i kalir `[CAPABILITY_GAP: plan_feature]`.
+- D-1 DUSUK: teknik olarak yanlis bulgu. `verify.yml:74-79` validator'i `$RUNNER_TEMP/review_provenance.py` olarak kopyalar; `ci_gate.py:341` validator'i kendi dizininden (ayni `$RUNNER_TEMP`) yukler. Kopya olu degil, degisiklik yapilmadi.
+- D-2 DUSUK: zorunlu=true gelecekte harness-degistiren PR'lari kilitleyebilir; isletim kurali brief'e yazildi. Harness degisikligi zaten harness_diff ile claude/deepseek/human ister; kod degisikligi gerekmedi.
+- D-3 DUSUK: builder/builder_model PR beyanindan okunur (`review_runner.py:34-54`); commit author/API actor da yazarin secimi olabildigi icin kucuk guvenilir duzeltme yok. PR-beyanli kimlik gap'i acik.
 
 ## Acik gap'ler
-`[CAPABILITY_GAP: prompt_injection]` (yapisal; nonce ayraci guclendirir ama kanitlayamaz) · `[CAPABILITY_GAP: artifact_delete]` (artifact/run silme laundering) · `[CAPABILITY_GAP: review_provenance]` bu kararla kapaniyor, bootstrap PR claude/deepseek/human kaydiyla · test-dosyasi zayiflatma harness kurali disinda (modele kapsamli icerik gidiyor ama mekanik karsiligi yok) · write_closing atomik degil (dusuk) · api.eu.munito.ai erisilebilirlik UNVERIFIED · Windows UNVERIFIED.
+`[CAPABILITY_GAP: prompt_injection]` acik; etkisi golge modla sinirli. `[CAPABILITY_GAP: artifact_delete]` acik: run'in KENDISI silinirse gorunmez, log silme ayri zayiflik, success run listesi 100'u asarsa fail-closed/operasyonel sinir, run-name yalniz head SHA tasidigi icin ayni head/farkli base muhafazakar over-block uretebilir. `[CAPABILITY_GAP: admin_bypass]`, `[CAPABILITY_GAP: plan_feature]`, `[CAPABILITY_GAP: llm_review_quality]`, builder kimliginin PR-beyanli olmasi acik.
 
-## DECISION_LOG satiri (guncel metin, taslak — inceleme sonucu UYDURULMADI)
-| **D-281** | 2026-12-25 · review provenance: korunan-yol review kaydi GitHub Actions `workflow_run` artifact'inden provenance zinciriyle mekanik dogrulanir; harness degisikligi (workflow/ci_verify) Actions-kokenli kaydi gecersiz kilar, regresyon salt-ekleme serbest; istege bagli saglayici yedegi (429/5xx/kopma failover, 401/402/gunluk-kota kosu-boyu kapanma, anahtar-host baglama) · LIMIT SUPERSESSION: review_runner 1520, review_provenance 480 · prompt_injection ve artifact-silme gap'leri acik · kurulum PR'i claude/deepseek/human kaydiyla kapanir (harness tasarim geregi) · bagimsiz inceleme: bekleniyor |
+## TRAP / durustluk
+Test gevsetilmedi. Bagimsiz inceleme v7.4 icin yapilmadi; DeepSeek c0d6ff4 raporu onceki uc icin girdi olarak kullanildi. commit/verify/denetim BUILDER isi degildir; merge kullanicinindir.

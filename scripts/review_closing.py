@@ -140,7 +140,7 @@ def self_test():
         if p.returncode != 0: raise RuntimeError(a)
     g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t"); g("checkout", "-q", "-b", "master")
     os.makedirs(os.path.join(gr, "superagent/00_charter"))
-    reg = {"version": 1, "reviewers": [{"kimlik": "github-actions", "model": "actions/review-workflow", "url_tipi": "yok", "kritik": True, "zorunlu": False}]}
+    reg = {"version": 1, "reviewers": [{"kimlik": "github-actions", "model": "actions/review-workflow", "url_tipi": "yok", "kritik": True, "zorunlu": True}]}
     open(os.path.join(gr, gate.REGISTRY), "w").write(json.dumps(reg))
     g("add", "."); g("commit", "-q", "-m", "base"); base = subprocess.check_output(["git", "-C", gr, "rev-parse", "HEAD"]).decode().strip()
     g("update-ref", "refs/remotes/origin/master", base)
@@ -151,7 +151,7 @@ def self_test():
     g("add", "."); g("commit", "-q", "-m", "closing"); head = subprocess.check_output(["git", "-C", gr, "rev-parse", "HEAD"]).decode().strip()
     rr = gate.R(quiet=True)
     gate.check_review(rr, gr, base, head, "999", critical=True, branch="d-999-x", review_check=lambda *a: [])
-    t("C5 check_review ayni closing commit PASS", rr.fail == 0)
+    t("C5 zorunlu=true fixture: check_review ayni closing commit PASS", rr.fail == 0)
     try: build_record(prov, report.replace(b"builder_model: bildirilmedi", b"builder_model: baska/model"), "o/r", 11, "sha256:" + "0" * 64, "devin", "bildirilmedi"); ok = False
     except ValueError: ok = True
     t("C6 builder_model celiskisi FAIL", ok)

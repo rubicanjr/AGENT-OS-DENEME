@@ -102,9 +102,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
                 trusted.append(cand)
         if not trusted or trusted[0].get("id") != artifact_id:
             err(errors, "artifact_trusted_first", "kayit ilk guvenilir review-workflow artifact'i degil; guvenilmeyen ayni-ad artifact yok sayilir")
-
-        wf = os.path.basename(REVIEW_WORKFLOW)
-        lrun = fetch_json("repos/%s/actions/workflows/%s/runs?event=workflow_run&status=success&per_page=100" % (repo, wf))
+        lrun = fetch_json("repos/%s/actions/workflows/%s/runs?event=workflow_run&status=success&per_page=100" % (repo, os.path.basename(REVIEW_WORKFLOW)))
         rows = lrun.get("workflow_runs") or []
         if lrun.get("total_count", len(rows)) != len(rows): err(errors, "review_runs_page", "review run listesi eksik; fail-closed")
         for x in rows if isinstance(rows, list) else []:
@@ -127,7 +125,6 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
             if al.get("total_count", len(ars)) != len(ars): err(errors, "review_artifact_page", "run artifact listesi eksik")
             elif not any(isinstance(a, dict) and a.get("name") == expected_name and a.get("expired") is False for a in ars):
                 err(errors, "review_run_artifact_missing", "basarili artifact-ureten review run icin canli artifact yok (silinmis/suresi dolmus)")
-
         zdata = fetch_bytes("repos/%s/actions/artifacts/%d/zip" % (repo, artifact_id))
         if len(zdata) > MAX_ARTIFACT: err(errors, "zip_size", "indirilen zip sinir ustu"); raise ValueError("zip_size")
         if hashlib.sha256(zdata).hexdigest() != digest.split(":", 1)[1]: err(errors, "zip_digest", "indirilen zip digest ile API digest farkli")

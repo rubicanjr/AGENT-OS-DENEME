@@ -17,7 +17,7 @@
     "superagent/04_docs_memory_context/qa_reports/D-281.json",
     "superagent/00_charter/DECISION_LOG.md"
   ],
-  "unfreeze_scope": "yalniz review provenance tasarimi; PR kodu calistirilmaz, urun davranisi degismez",
+  "unfreeze_scope": "yalniz review provenance tasarimi; Actions golge modda kalir, PR kodu calistirilmaz, urun davranisi degismez",
   "limits": {
     "scripts/review_runner.py": 1520,
     "scripts/review_provenance.py": 480,

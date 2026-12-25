@@ -6,7 +6,7 @@
   {"kimlik": "deepseek", "model": "deepseek/deepseek-v4.1-flash:free", "url_tipi": "bos_ya_da_https",
    "kritik": true, "yeterlilik": {"karar": "D-218", "tarih": "2026-12-19", "skor": "yok", "not": "operator karari; sinavsiz, D-194 golge/kor yeterlilik yolu supersede"}},
   {"kimlik": "github-actions", "model": "actions/review-workflow", "url_tipi": "yok",
-   "kritik": true, "yeterlilik": {"karar": "D-281", "tarih": "TASLAK", "skor": "yok", "not": "shadow gecis; zorunlu ayri karar"}, "zorunlu": false},
+   "kritik": true, "yeterlilik": {"karar": "D-281", "tarih": "TASLAK", "skor": "yok", "not": "golge mod; korunan yolda tek basina yeterli degil, zorunlu ayri karar"}, "zorunlu": false},
   {"kimlik": "devin-separate-session", "model": "devin/swe-2.1", "url_tipi": "devin_session",
    "kritik": false, "yeterlilik": {"karar": "D-175", "tarih": "2026-11-20", "skor": "-", "not": "kritik degil"}}
 ]}
