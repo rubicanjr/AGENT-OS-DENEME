@@ -1,4 +1,4 @@
-# D-282 RAPOR — Actions provenance enforcement
+# D-282 RAPOR — Actions provenance enforcement (v4 review-order fix)
 
 Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepseek`/`human` review kaydini yetersiz birakmak; yalniz D-281 provenance zincirinden gecen `github-actions` kaydini kabul etmek. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
 
@@ -12,23 +12,23 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 | 163 | d70ca4906ae6a4b7 | scripts/review_closing.py |
 | 132 | 3a324ec216c57647 | scripts/review_provider_probe.py |
 | 1071 | 62258e71b2d0b55f | scripts/ci_gate.py |
-| 122 | 3c73cb7d3017d229 | scripts/review_bootstrap.py |
+| 136 | 11bd224a38c21779 | scripts/review_bootstrap.py |
 | 64 | bea94cf44c36584c | scripts/review_harness.py |
 | 56 | ed7a7f205ab24524 | scripts/review_provenance_testkit.py |
 | 91 | a65137c99470b0de | scripts/ci_verify.sh |
 | 121 | 6bbddf18d78f2d5d | scripts/office_verifier_d281.ps1 |
 | 121 | 1657775d58975869 | scripts/office_verifier_d282.ps1 |
 | 12 | 3c285bb2eae993dc | superagent/00_charter/REVIEWER_REGISTRY.json |
-| 80 | 5313de1f1e1ac54a | superagent/03_briefs/D-282_BRIEF.md |
-| 52 | 16799b8c856bcf2b | superagent/03_briefs/D-282_allowlist.json |
+| 80 | 9424d628b2567f40 | superagent/03_briefs/D-282_BRIEF.md |
+| 52 | cf1cce14f10660c6 | superagent/03_briefs/D-282_allowlist.json |
 | 61 | a4edb26ecc8cc12e | superagent/03_briefs/D-283_GATE_APP_TASLAK.md |
-| 17 | e24f5ea36954ab7a | superagent/04_docs_memory_context/qa_reports/D-282.json |
-| 366 | 40e47c8d0b1086a3 | superagent/00_charter/DECISION_LOG.md |
+| 17 | c34af1e95a667c03 | superagent/04_docs_memory_context/qa_reports/D-282.json |
+| 366 | d080bee12ae333a6 | superagent/00_charter/DECISION_LOG.md |
 
 ## Uygulanan degisiklik
 1. `superagent/00_charter/REVIEWER_REGISTRY.json`: `github-actions.zorunlu=true`, `bootstrap_operator=rubicanjr`; legacy kimlikler hala defterde `kritik=true` ama korunan PR icin enforcement'ta yetersiz.
 2. `scripts/ci_gate.py`: AP6/AP7 enforcement; AP8 registry invarianti; AP9 registry tamper; AP10-AP13 yalniz tek `harness_diff` icin operator GitHub approval bootstrap'i. Ek provenance hatasi, onaysizlik, registry gevsetme ve yetki/harness degisikligi onay yokken RED kalir.
-3. `scripts/review_bootstrap.py`: reviews API olcumunu ayri stdlib modulde yapar; login karsilastirmasi `casefold` ile yapilir. API hatasi, DISMISSED, eski SHA, yazar veya baska kullanici onayi fail-closed'dur.
+3. `scripts/review_bootstrap.py`: reviews API olcumunu ayri stdlib modulde yapar; login karsilastirmasi `casefold` ile yapilir. API hatasi, DISMISSED, eski SHA, yazar veya baska kullanici onayi fail-closed'dur. v4 duzeltmesi: operatorun APPROVED/CHANGES_REQUESTED/DISMISSED kayitlari `(submitted_at, id)` ile siralanir; submitted_at ISO8601/Z ya da id int degilse FAIL. API donus sirasina guvenilmez.
 4. `scripts/review_harness.py` tek ortak harness kaynagi: workflow, `scripts/review_*`, `ci_verify`, `ci_gate`, `ci_protected_paths`, `REVIEWER_REGISTRY`, verifier sablonu ve kok/charter yetki belgeleri. `DECISION_LOG.md` her PR'da append edildigi icin bilincli olarak harictir.
 5. `scripts/review_runner.py` harness PR'inda erken donus yerine artifact/provenance uretir ve `harness=true` yazar; runner master'dan koştugu icin PR kodu calismaz. `review_provenance.py` bu isareti gercek diff ile karsilastirir.
 6. `verify.yml` gate job'u trusted helper'lari master'dan kopyalar ve `pull-requests: read` alir. Operator onayindan sonra gate kendiliginden yeniden kosmaz; operator `gate` job'unu Re-run eder. Daha genis `pull_request_review` tetikleyicisi bilincli secilmedi.
@@ -38,12 +38,12 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 - `python3 scripts/ci_gate.py --self-test`: 119/119 PASS.
 - `python3 scripts/review_provenance.py --self-test`: 144/144 PASS.
 - `python3 scripts/review_runner.py --self-test`: 83/83 PASS; W6/W7 harness artifact zinciri ve erken-donus kaldirilmasini olcer.
-- `python3 scripts/review_bootstrap.py --self-test`: 17/17 PASS; B17 casefold yazari yakalar.
+- `python3 scripts/review_bootstrap.py --self-test`: 21/21 PASS; B17 casefold yazari, B18/B19 ters-karisik sira, B20 bozuk submitted_at, B21 bozuk id kontrolleri.
 - `python3 scripts/review_harness.py --self-test`: 2/2 PASS; `python3 scripts/review_closing.py --self-test`: 6/6 PASS.
 - AP10: gercek validate + gercek runner siniflandirmasi ile `ci_verify.sh` +1 satir ve operator onayi yok -> FAIL.
 - AP11: ayni gercek uctan uca zincirde gecerli operator onayi -> PASS; review_check stub'i degildir, sahte GitHub API ile production `validate` kosar.
 - AP12: `harness_diff` yaninda ek provenance hatasi varsa onay yeterli degil -> FAIL. AP13: registry `zorunlu=false` yapan PR + temiz AI kaydi + onay yok -> FAIL.
-- Mutasyon olcumu: runner erken-fail, harness alani, ortak registry sinifi, bootstrap casefold, provenance harness kontrolu ve gate ek-hata mutantlarinin altisi da KILLED (`/home/ubuntu/d282-v3-mutation.out`; bundle disi olcum dosyasi).
+- Mutasyon olcumu: runner erken-fail, harness alani, ortak registry sinifi, bootstrap casefold, provenance harness kontrolu ve gate ek-hata mutantlarinin altisi da KILLED; v4 siralama/ISO/id mutantlari da KILLED (`/home/ubuntu/d282-v4-mutation.out`; bundle disi olcum dosyasi).
 - Tam `scripts/ci_regression.txt`: 34/34 modul PASS. py_compile rc=0; `bash -n` rc=0; `git diff --check` rc=0.
 - `ci_gate --base 56b7d3e`: rc=1; beklenen tek bloklayici `qa_reports/D-282-review.json` yok. Frozen/allowlist/protected-path olcumleri PASS.
 - Bu VM'de `node` yok; paket kurma yasak oldugundan tam `bash scripts/ci_verify.sh` yerelde kosulmadi. Linux self-test/regresyon kismi yukarida olculdu.
@@ -61,6 +61,9 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 - Regresyon listesi kuculmesi ayri ci_gate regresyon denetimiyle hard-fail'dir; operator onayi bunu acmaz.
 - Rollback: `zorunlu=false` revert PR'i. Actions workflow saglamsa rollback Actions provenance ile kapanabilir; workflow bozuksa gate fail-closed kalir, mekanik bypass yazilmaz.
 
+## v4 curutme kapanislari ve bilincli gap'ler
+H-1 kapatildi: review listesi sirasina guven yok; tum operator kararlari submitted_at+id ile siralanir. H-2/H-3 gevsetilmedi: 30 first-parent reuse ufku + ayni fingerprint kilidi ve 20 artifact-ureten run cap'i uzun PR'i kilitleyebilir; kurtarma yeni PR acmaktir (`[CAPABILITY_GAP: long_pr_review_lock]`). H-6 gevsetilmedi: 100 review kaydi bootstrap'i fail-closed kilitler; kurtarma yeni PR acmaktir (`[CAPABILITY_GAP: review_scan_availability]`). H-4 tasarım karari aynen kalir: regresyon listesi kuculmesi operator onayiyla acilmaz.
+
 ## Gercek GitHub kabul test plani (kosulmadi)
 1. BUILDER'in ekledigi eski tip deepseek kaydi -> gate RED.
 2. Guvenilir workflow artifact'i -> KABUL.
@@ -69,4 +72,4 @@ Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepse
 Sonuclar UNVERIFIED.
 
 ## TRAP / durustluk
-Test gevsetilmedi. `ci_gate.py` 1071/1075, `review_bootstrap.py` 122/130, `review_harness.py` 64/70, `review_provenance_testkit.py` 56/60, `verify.yml` 117/125, `ci_verify.sh` 91/95. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bagimsiz inceleme yapilmadi; sonuc uydurulmadi. Merge kullanicinindir.
+Test gevsetilmedi. `ci_gate.py` 1071/1075, `review_bootstrap.py` 136/140 (beyanli supersession 130->140), `review_harness.py` 64/70, `review_provenance_testkit.py` 56/60, `verify.yml` 117/125, `ci_verify.sh` 91/95. Gercek kaynak/secret/GitHub ayari kullanilmadi. Bagimsiz inceleme yapilmadi; sonuc uydurulmadi. Merge kullanicinindir.

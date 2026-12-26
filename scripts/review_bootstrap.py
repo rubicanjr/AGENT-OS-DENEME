@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """D-282 harness bootstrap: operatorun GitHub PR onayini reviews API'den dogrular (stdlib-only, fail-closed)."""
-import json, os, re, subprocess, sys
+import datetime, json, os, re, subprocess, sys
 
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-
+ISO_Z_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 def _err(kod, detay):
     return [(kod, detay)]
 
+def iso_z(value):
+    if not isinstance(value, str) or not ISO_Z_RE.fullmatch(value): return None
+    try: return int(datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp())
+    except ValueError: return None
 
 def same_login(a, b):
     return isinstance(a, str) and isinstance(b, str) and a.casefold() == b.casefold()
-
 
 def _event(env):
     p = env.get("GITHUB_EVENT_PATH", "")
@@ -27,7 +30,6 @@ def _event(env):
     if not isinstance(user, str) or not user or len(user) > 80: return None, None, "pr_yazar_yok"
     return num, user, ""
 
-
 def gh_reviews(repo, prnum):
     """Reviews API ilk 100 kayit; tam 100 ise ust sinir belirsizdir ve cagiran fail-closed olur."""
     p = subprocess.run(["gh", "api", "repos/%s/pulls/%d/reviews?per_page=100" % (repo, prnum)],
@@ -35,7 +37,6 @@ def gh_reviews(repo, prnum):
     if p.returncode != 0: return None
     try: return json.loads(p.stdout.decode("utf-8", "replace"))
     except ValueError: return None
-
 
 def errors(operator, head_sha, env=None, fetch=None):
     """Operator onayi hatalari; bos liste = harness-diff icin dar bootstrap onayi gecerli."""
@@ -50,7 +51,7 @@ def errors(operator, head_sha, env=None, fetch=None):
     rows = (fetch or gh_reviews)(repo, prnum)
     if not isinstance(rows, list): return _err("reviews_api", "reviews API okunamadi ya da JSON liste degil")
     if len(rows) >= 100: return _err("reviews_scan_cap", "100 veya daha fazla review; sonraki dismissal gizlenebilir, fail-closed")
-    son = None
+    kayitlar = []
     for x in rows:
         if not isinstance(x, dict): return _err("review_schema", "review kaydi nesne degil")
         u = x.get("user") if isinstance(x.get("user"), dict) else {}
@@ -58,19 +59,25 @@ def errors(operator, head_sha, env=None, fetch=None):
         if u.get("type") != "User": return _err("operator_user_type", "operator review kullanicisi User degil")
         state = x.get("state")
         if state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-            son = (state, x.get("commit_id"), x.get("author_association"))
-    if son is None: return _err("operator_onay_yok", "operator review kaydi yok")
+            rid, ts = x.get("id"), iso_z(x.get("submitted_at"))
+            if not isinstance(rid, int) or isinstance(rid, bool): return _err("review_id", "operator review id int degil")
+            if ts is None: return _err("review_submitted_at", "operator review submitted_at ISO8601/Z degil")
+            kayitlar.append((ts, rid, state, x.get("commit_id"), x.get("author_association")))
+    if not kayitlar: return _err("operator_onay_yok", "operator review kaydi yok")
+    kayitlar.sort(key=lambda z: (z[0], z[1]))
+    son = kayitlar[-1][2:]
     if son[0] != "APPROVED": return _err("operator_onay_durumu", "son operator karari APPROVED degil: %s" % son[0])
     if son[1] != head_sha: return _err("operator_onay_eski", "approval commit_id guncel head degil")
     if son[2] != "OWNER": return _err("operator_owner_degil", "operator author_association OWNER degil")
     return []
 
-
 def _selftest():
     head, op = "a" * 40, "rubicanjr"
     baseenv = {"GITHUB_REPOSITORY": "rubicanjr/AGENT-OS", "GITHUB_EVENT_PATH": ""}
-    def review(login=op, typ="User", state="APPROVED", commit=head, assoc="OWNER"):
-        return {"user": {"login": login, "type": typ}, "state": state, "commit_id": commit, "author_association": assoc}
+    def review(login=op, typ="User", state="APPROVED", commit=head, assoc="OWNER", rid=None, submitted=None):
+        review.n = getattr(review, "n", 0) + 1; n = rid if rid is not None else review.n
+        return {"id": n, "submitted_at": submitted if submitted is not None else "2024-01-01T00:%02d:00Z" % review.n,
+                "user": {"login": login, "type": typ}, "state": state, "commit_id": commit, "author_association": assoc}
     goodrows = [review()]
     def run(rows, env=None, mutop=op, muthead=head):
         ev = dict(baseenv); ev.update(env or {})
@@ -114,9 +121,16 @@ def _selftest():
     ev["GITHUB_EVENT_PATH"] = ep2
     t("B17 PR yazari harf farkiyla operator ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
     os.unlink(ep2)
-    print("SELFTEST %s (%d/17)" % ("PASS" if ok == 17 else "FAIL", ok))
-    return 0 if ok == 17 else 1
-
+    oldok = review(rid=1, submitted="2024-01-01T00:01:00Z")
+    newcr = review(state="CHANGES_REQUESTED", rid=2, submitted="2024-01-01T00:02:00Z")
+    t("B18 API ters sirali olsa bile yeni CHANGES_REQUESTED kazanir -> FAIL", kod([newcr, oldok]) == "operator_onay_durumu")
+    oldcr = review(state="CHANGES_REQUESTED", rid=3, submitted="2024-01-01T00:03:00Z")
+    newok = review(rid=4, submitted="2024-01-01T00:04:00Z")
+    t("B19 karisik sirada yeni APPROVED kazanir -> PASS", run([newok, oldcr]) == [])
+    t("B20 submitted_at ISO8601/Z degil -> FAIL", kod([review(submitted="2024-01-01 00:05:00")]) == "review_submitted_at")
+    t("B21 review id int degil -> FAIL", kod([review(rid="5")]) == "review_id")
+    print("SELFTEST %s (%d/21)" % ("PASS" if ok == 21 else "FAIL", ok))
+    return 0 if ok == 21 else 1
 
 if __name__ == "__main__":
     sys.exit(_selftest() if "--self-test" in sys.argv else 2)
