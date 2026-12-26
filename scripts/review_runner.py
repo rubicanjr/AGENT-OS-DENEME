@@ -567,6 +567,10 @@ def gate_contract(root="."):
     path = os.path.join(root, "scripts/ci_gate.py")
     if not os.path.exists(path): raise ReviewError("trusted ci_gate.py yok; kapi sozlesmesi kurulamaz")
     body = "def secmeli degil, TRUST/master scripts/ci_gate.py alintisidir.\n\n" + extract_py_function(path, "check_record") + "\n\n" + extract_py_function(path, "check_review")
+    regp = os.path.join(root, "superagent/00_charter/REVIEWER_REGISTRY.json")
+    try: reg = json.dumps(json.loads(open(regp, encoding="utf-8").read())["reviewers"], ensure_ascii=False, sort_keys=True)
+    except (OSError, ValueError, KeyError, TypeError): raise ReviewError("trusted REVIEWER_REGISTRY.json okunamadi; kapi sozlesmesi kurulamaz")
+    body += "\n\ncheck_review'daki `reg` degeri (TRUST/master REVIEWER_REGISTRY.json; PR bunu degistiremez):\n" + reg
     return ("KAPI_SOZLESMESI_SHA256=" + hashlib.sha256(body.encode()).hexdigest() + "\n" + body).encode()
 
 
@@ -1178,6 +1182,13 @@ def self_test():
         ok = b"def check_record" in contract and b"def check_review" in contract and len(contract) < 16000
         print(("[OK]   " if ok else "[FAIL] ") + "V13 TRUST kapi sozlesmesi sabit ve kisa")
         if not ok: failures.append("V13")
+        reg = json.loads(contract.decode().rsplit("\n", 1)[1])
+        ok = any(x.get("kimlik") == "github-actions" and x.get("zorunlu") is True for x in reg)
+        os.makedirs(os.path.join(tmp, "kayitsiz/scripts")); shutil.copyfile("scripts/ci_gate.py", os.path.join(tmp, "kayitsiz/scripts/ci_gate.py"))
+        try: gate_contract(os.path.join(tmp, "kayitsiz")); ok = False
+        except ReviewError as x: ok = ok and "REVIEWER_REGISTRY" in str(x)
+        print(("[OK]   " if ok else "[FAIL] ") + "V13b sozlesme TRUST kayit defterini tasir; defter yoksa FAIL")
+        if not ok: failures.append("V13b")
         os.makedirs(os.path.join(tmp, "scripts"), exist_ok=True)
         tmpl = b"# D-139 verifier\nparam([switch]$DryRun, [string]$BaseRef = '')\nWrite-Output D-139\n"
         open(os.path.join(tmp, "scripts/office_verifier_d139.ps1"), "wb").write(tmpl)

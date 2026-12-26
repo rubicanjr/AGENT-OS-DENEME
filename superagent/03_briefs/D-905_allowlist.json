@@ -1,0 +1,33 @@
+{
+ "decision": "D-905",
+ "unfrozen": [
+  "scripts/review_runner.py",
+  "scripts/office_verifier_d905.ps1",
+  "superagent/03_briefs/D-905_BRIEF.md",
+  "superagent/03_briefs/D-905_allowlist.json",
+  "superagent/03_briefs/D-905_REPORT.md",
+  "superagent/03_briefs/D-905_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-905.json",
+  "superagent/04_docs_memory_context/qa_reports/D-905-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "scripts/review_runner.py": "gate_contract: TRUST kayit defteri eklenir; self_test: V13b",
+  "superagent/00_charter/DECISION_LOG.md": "yalniz D-905 kapanis satiri eklenir"
+ },
+ "limits": {
+  "scripts/review_runner.py": 1610,
+  "scripts/office_verifier_d905.ps1": 135,
+  "superagent/03_briefs/D-905_BRIEF.md": 60,
+  "superagent/03_briefs/D-905_allowlist.json": 45,
+  "superagent/03_briefs/D-905_REPORT.md": 50,
+  "superagent/04_docs_memory_context/qa_reports/D-905.json": 20
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "incident_log",
+  "journal_sha_unchanged"
+ ]
+}
