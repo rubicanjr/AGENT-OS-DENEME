@@ -8,16 +8,16 @@ def build_artifact(record, report, decision_num, reviewed_sha, branch, harness_p
     decision = "D-%03d" % int(decision_num); base = mb = "b" * 40
     inside = {"schema": 6, "decision": decision, "reviewed_sha": reviewed_sha, "head_branch": branch, "base_sha": base, "base_ref": "master",
               "pr_number": 99, "run_id": 42, "run_attempt": 1, "source_run_id": 7, "artifact_name": decision + "-review-" + reviewed_sha,
-              "substantive_sha256": "e" * 64, "merge_base": mb, "context_policy": [{"path": "tools/office_control.py", "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": False}, {"path": harness_path, "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": False}],
-              "parts": [{"index": 1, "paths": ["tools/office_control.py", harness_path], "yuksek": int(record.get("yuksek") or 0), "orta": int(record.get("orta") or 0), "dusuk": int(record.get("dusuk") or 0)}],
+              "substantive_sha256": "e" * 64, "merge_base": mb, "context_policy": [{"path": "tools/office_control.py", "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": False}] + ([{"path": harness_path, "mode": "diff_u20_import40_signature160", "full_content": False, "truncated": False}] if harness_path else []),
+              "parts": [{"index": 1, "paths": ["tools/office_control.py"] + ([harness_path] if harness_path else []), "yuksek": int(record.get("yuksek") or 0), "orta": int(record.get("orta") or 0), "dusuk": int(record.get("dusuk") or 0)}],
               "gate_contract_sha256": "0" * 64, "cross_manifest_sha256": "0" * 64, "verifier_template_facts": [], "builder": record.get("builder"),
-              "builder_model": record.get("builder_model"), "reviewer_model": record.get("reviewer_model"), "kanit": record.get("kanit"), "harness": True, "harness_reason": harness_reason}
+              "builder_model": record.get("builder_model"), "reviewer_model": record.get("reviewer_model"), "kanit": record.get("kanit"), "harness": bool(harness_reason), "harness_reason": harness_reason}
     zb = io.BytesIO()
     with zipfile.ZipFile(zb, "w") as z:
         z.writestr("review.md", report); z.writestr("provenance.json", json.dumps(inside))
     zdata = zb.getvalue(); return zdata, "sha256:" + hashlib.sha256(zdata).hexdigest(), inside
 def artifact_provenance(record, report, decision_num, reviewed_sha, branch, harness_reason="test harness yolu"):
-    zdata, digest, inside = build_artifact(record, report, decision_num, reviewed_sha, branch, harness_reason=harness_reason)
+    zdata, digest, inside = build_artifact(record, report, decision_num, reviewed_sha, branch, harness_path="scripts/ci_verify.sh" if harness_reason else "", harness_reason=harness_reason)
     STORE[digest] = zdata
     return {"run_url": "https://github.com/o/r/actions/runs/42", "artifact_id": 11, "artifact_digest": digest, "source_run_id": 7}
 
@@ -47,7 +47,7 @@ def harness_validate_errors(record, report, decision_num, reviewed_sha, branch, 
         if path.endswith("/pulls/99"): return pr
         if "/actions/workflows/review.yml/runs?" in path: return {"total_count": 0, "workflow_runs": []}
         if "/compare/" + inside["merge_base"] + "..." + reviewed_sha in path:
-            return {"files": [{"filename": "tools/office_control.py"}, {"filename": harness_path, "patch": "@@ -1 +1,2 @@\n x\n+bir satir"}]}
+            return {"files": [{"filename": "tools/office_control.py"}] + ([{"filename": harness_path, "patch": "@@ -1 +1,2 @@\n x\n+bir satir"}] if inside.get("harness") else [])}
         raise AssertionError(path)
 
     def fb(path):

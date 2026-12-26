@@ -992,8 +992,8 @@ def self_test():
         import review_provenance_testkit as rtk
         import review_runner as rr
         realh = lambda *a: rtk.harness_validate_errors(*a)
-        def actions_pr(name):
-            q = regvar(name, REGA, mut={"reviewer": "github-actions", "session_url": None}, extra={"scripts/ci_verify.sh": "#!/bin/sh\n# bir satir eklendi\n"})
+        def actions_pr(name, extra=None):
+            q = regvar(name, REGA, mut={"reviewer": "github-actions", "session_url": None}, extra=extra if extra is not None else {"scripts/ci_verify.sh": "#!/bin/sh\n# bir satir eklendi\n"})
             rf, bf = os.path.join(q.root, *rv.split("/")), os.path.join(q.root, *rep.split("/"))
             recx = json.loads(open(rf, encoding="utf-8").read()); bodyx = open(bf, "rb").read()
             mb = rr.merge_base(q.root, q.g("rev-parse", "master"), recx["reviewed_sha"])
@@ -1008,8 +1008,8 @@ def self_test():
             qtmp2 = actions_pr("d-200-ap-boot-ok")
             globals()["operator_bootstrap_errors"] = lambda reg, head: []
             t("AP11 gercek validate + gercek runner ci_verify siniflandirmasi, gecerli onay -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=realh).fail == 0)
-            qtmp5 = regvar("d-200-ap-normal-onay", REGA, mut={"reviewer": "github-actions", "session_url": None})
-            t("AP15 normal korunan yol Actions artifact + gecerli operator onayi -> PASS", qtmp5.run("d-200-ap-normal-onay", review_check=provok).fail == 0)
+            qtmp5 = actions_pr("d-200-ap-normal-onay", extra={})
+            t("AP15 normal korunan yol gercek Actions artifact + gecerli operator onayi -> PASS", qtmp5.run("d-200-ap-normal-onay", review_check=realh).fail == 0)
             qtmp3 = regvar("d-200-ap-boot-extra", REGA, mut={"reviewer": "github-actions", "session_url": None})
             t("AP12 harness_diff + ek provenance hatasi operator onayiyla acilamaz -> FAIL", failed(qtmp3.run("d-200-ap-boot-extra", review_check=lambda *a: [("harness_diff", "x"), ("artifact_run", "x")]), "github-actions review provenance"))
             qtmp4 = regvar("d-200-ap-registry", REGA, mut={"reviewer": "github-actions", "session_url": None}); qtmp4.commit({REGISTRY: jreg(REG0)})

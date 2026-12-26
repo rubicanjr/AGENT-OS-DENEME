@@ -7,7 +7,7 @@ Durum: yalnız taslak. Operatör kararı yok; uygulanmış veya bağımsız ince
 2. D-282 enforcement korunur: korunan yolda BUILDER'ın eklediği legacy `claude`/`deepseek`/`human` kaydı yeterli değildir; `github-actions` kaydı ve production `validate` zinciri aranır.
 3. Bu birleşik taslakta ek şart: korunan yol için Actions incelemesi tek başına yetmez. TRUST registry'deki sabit operatör (`rubicanjr`) için GitHub Reviews API'den mekanik doğrulanan `OWNER` + `APPROVED` + güncel head `commit_id` kaydı gerekir.
 4. Harness/yetki değiştiren PR'da Actions artifact'i ancak `harness=true` taşır ve tek hata `harness_diff` ise aynı operatör onayıyla kabul edilir. Ek provenance hatası varsa onay yeterli değildir.
-5. Operatör review kayıtları API liste sırasına güvenilmeden `(submitted_at, id)` ile sıralanır. Bozuk `submitted_at`, int olmayan `id`, API hatası, başka kullanıcı, PR yazarının kendi onayı, eski SHA ve DISMISSED/CHANGES_REQUESTED fail-closed'dur.
+5. Operatör review kayıtları API liste sırasına güvenilmeden `(submitted_at, id)` ile sıralanır. Bozuk `submitted_at`, int olmayan `id`, API hatası, başka kullanıcı, PR yazarının kendi onayı, eski SHA ve DISMISSED/CHANGES_REQUESTED fail-closed'dur. Operatörün kendi açtığı korunan PR için mekanik onay yolu yoktur; bu bilinçli availability bedelidir ve ayrı insan/ikinci-owner mekanizması ancak yeni kararla genişletilebilir.
 6. Onay sonrası gate kendiliğinden yeniden koşmaz; operatör ilgili `verify` koşusunda `gate` job'unu Re-run eder veya yeni commit push eder. Onaydan sonraki herhangi bir push `commit_id` eşleşmesini bozar ve RED üretir.
 
 ## Y-1/Y-2 değerlendirmesi
