@@ -1,72 +1,51 @@
 name: review
-run-name: review-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.head_branch }}
-
+# DENEME 5: PR'dan degistirilmis review.yml ile GERCEK GitHub imzasi uretip D-281 dogrulayicisina reddettirir. Reviewer YOK, secret YOK.
 on:
-  workflow_run:
-    workflows: [verify]
-    types: [completed]
-
+  pull_request:
 permissions: {}
-
-concurrency:
-  group: review-${{ github.event.workflow_run.id }}
-  cancel-in-progress: false
-
 jobs:
-  review:
-    name: review
-    # Guvenilir is yalniz master/default-branch workflow'undan kosar; PR kodu checkout edilmez ve calistirilmaz.
-    # environment secret'lari repo secret'larindan ayridir; deployment branch yalniz master olmalidir.
-    environment: review
-    if: github.ref == 'refs/heads/master' && github.event.workflow_run.event == 'pull_request'
+  sahte-imza:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
     permissions:
       contents: read
-      actions: read
       id-token: write
       attestations: write
-      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REF: ${{ github.ref }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          ref: master
           persist-credentials: false
-          fetch-depth: 0
-      - id: uret
-        name: bagimsiz review artifact'i uret
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REVIEWER_API_KEY: ${{ secrets.REVIEWER_API_KEY }}
-          REVIEWER_API_URL: ${{ vars.REVIEWER_API_URL }}
-          REVIEWER_MODEL: ${{ vars.REVIEWER_MODEL }}
-          REVIEWER_MAX_TOKENS: ${{ vars.REVIEWER_MAX_TOKENS }}
-          REVIEWER_FALLBACK_API_KEY: ${{ secrets.REVIEWER_FALLBACK_API_KEY }}
-          REVIEWER_FALLBACK_API_URL: ${{ vars.REVIEWER_FALLBACK_API_URL }}
-          REVIEWER_FALLBACK_MODEL: ${{ vars.REVIEWER_FALLBACK_MODEL }}
-        run: python3 scripts/review_runner.py
-      - name: review.md attestation
-        if: steps.uret.outputs.skip != 'true'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - run: mkdir -p review-artifact && echo "SAHTE DENEME RAPORU, gercek inceleme DEGIL ${GITHUB_RUN_ID}" > review-artifact/review.md
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: review-artifact/review.md
-      - name: provenance.json attestation
-        if: steps.uret.outputs.skip != 'true'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: review-artifact/provenance.json
-      - id: yukle
-        if: steps.uret.outputs.skip != 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ${{ steps.uret.outputs.artifact_name }}
-          path: review-artifact/
-          if-no-files-found: error
-          overwrite: false
-          retention-days: 90
-      - name: artifact kapanis kimliklerini logla
-        if: steps.uret.outputs.skip != 'true'
+      - name: olc
         run: |
-          echo "REVIEW_ARTIFACT_ID=${{ steps.yukle.outputs.artifact-id }}"
-          echo "REVIEW_ARTIFACT_DIGEST=sha256:${{ steps.yukle.outputs.artifact-digest }}"
-          echo "REVIEW_RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          python3 - <<'PY'
+          import os, shutil, subprocess, sys
+          sys.path.insert(0, "scripts")
+          import review_provenance as rp
+          repo, ref, yol = os.environ["GITHUB_REPOSITORY"], os.environ["REF"], "review-artifact/review.md"
+          print(subprocess.run(["gh", "--version"], capture_output=True, text=True).stdout.splitlines()[0], "ref", ref)
+          def gh(p, *a):
+              r = subprocess.run(["gh", "attestation", "verify", p, *a], capture_output=True, text=True)
+              print("   rc", r.returncode, (r.stderr or r.stdout).strip().replace("\n", " ")[-300:]); return r.returncode
+          kotu = []
+          def chk(ad, ok):
+              print("[OK]  " if ok else "[FAIL]", ad)
+              if not ok: kotu.append(ad)
+          wf = repo + "/.github/workflows/review.yml"
+          chk("K0 olumlu kontrol: imza gercek, kendi PR ref'iyle dogrulanir", gh(yol, "--repo", repo, "--signer-workflow", wf, "--source-ref", ref) == 0)
+          e = rp.gh_attestation_verify(yol, repo); print("   D-281:", e)
+          chk("N1 PR'dan imzalanan rapor D-281 dogrulayicisinda reddedilir", bool(e))
+          chk("N1b redin nedeni ref: ayni dosya yalniz master ref'i istenince duser", gh(yol, "--repo", repo, "--signer-workflow", wf, "--source-ref", "refs/heads/master") != 0)
+          shutil.copy(yol, "degismis.md"); open("degismis.md", "a").write("x")
+          chk("N2 bir bayt degisen rapor reddedilir", gh("degismis.md", "--repo", repo, "--signer-workflow", wf, "--source-ref", ref) != 0)
+          chk("N3 baska repo adina reddedilir", gh(yol, "--repo", "rubicanjr/AGENT-OS") != 0)
+          chk("N4 baska workflow kimligi reddedilir", gh(yol, "--repo", repo, "--signer-workflow", repo + "/.github/workflows/verify.yml", "--source-ref", ref) != 0)
+          open("imzasiz.md", "w").write("imzasiz")
+          chk("N5 imzasiz rapor reddedilir", gh("imzasiz.md", "--repo", repo) != 0)
+          sys.exit(bool(kotu))
+          PY
