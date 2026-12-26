@@ -90,29 +90,45 @@ def check_payload(result, repo, run_url):
             "output": {"title": "agentos-gate " + concl, "summary": "\n".join(lines)[:65000]}}
 
 
+def own_checks(api, repo, head, app_id):
+    qrepo = urllib.parse.quote(repo, safe="/")
+    rows = api.request("GET", "/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100" % (qrepo, head, CHECK_NAME))
+    runs = rows.get("check_runs") if isinstance(rows, dict) else None
+    if not isinstance(runs, list) or rows.get("total_count", len(runs)) != len(runs): raise ValueError("check-run listesi eksik")
+    mine = [x for x in runs if isinstance(x, dict) and str((x.get("app") or {}).get("id") or "") == str(app_id) and x.get("name") == CHECK_NAME]
+    return sorted((int(x.get("id") or 0) for x in mine), reverse=True)
+
+
+def patch_all(api, repo, ids, payload):
+    """Biri hata verse de kalanlari dener; hata varsa sonunda FAIL."""
+    out, errs = {}, []
+    for cid in ids:
+        try: out = api.request("PATCH", "/repos/%s/check-runs/%d" % (repo, cid), payload)
+        except (OSError, ValueError) as e: errs.append(str(e)[:80])
+    if errs: raise ValueError("check-run guncellenemedi (%d/%d): %s" % (len(errs), len(ids), errs[0]))
+    return out
+
+
 def write_check(result, token, repo, app_id, run_url="", api_cls=Api):
-    """Ayni head'deki kendi check-run'i gunceller; yoksa yaratir. Head yarisini cagiran yeniden olcer."""
+    """Ayni head'deki kendi check-run'i gunceller; yoksa yaratir. Head/taban uyusmazsa eski kendi sonucunu failure yapar."""
     payload = check_payload(result, repo, run_url)
     api = api_cls(token)
     prno = result.get("pr_number")
     if type(prno) is not int or prno <= 0: raise ValueError("pr_number gecersiz")
     pr = api.request("GET", "/repos/%s/pulls/%d" % (repo, prno))
-    cur = ((pr.get("head") or {}).get("sha")) if isinstance(pr, dict) else None
-    bref = ((pr.get("base") or {}).get("ref")) if isinstance(pr, dict) else None
-    if pr.get("state") != "open" or cur != payload["head_sha"]:
-        return {"written": False, "reason": "head_degisti_veya_pr_kapali"}
-    if bref != "master":
-        return {"written": False, "reason": "base_ref_master_degil"}
-    qrepo = urllib.parse.quote(repo, safe="/")
-    rows = api.request("GET", "/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100" % (qrepo, payload["head_sha"], CHECK_NAME))
-    runs = rows.get("check_runs") if isinstance(rows, dict) else None
-    if not isinstance(runs, list) or rows.get("total_count", len(runs)) != len(runs): raise ValueError("check-run listesi eksik")
-    mine = [x for x in runs if isinstance(x, dict) and str((x.get("app") or {}).get("id") or "") == str(app_id) and x.get("name") == CHECK_NAME]
-    if mine:
-        ids = sorted((int(x.get("id") or 0) for x in mine), reverse=True)
-        out = {}
-        for cid in ids:
-            out = api.request("PATCH", "/repos/%s/check-runs/%d" % (repo, cid), payload)
+    if not isinstance(pr, dict): raise ValueError("PR okunamadi")
+    if pr.get("merged") is True: return {"written": False, "reason": "pr_merge_edildi", "invalidated": 0}
+    reason = ""
+    if pr.get("state") != "open" or (pr.get("head") or {}).get("sha") != payload["head_sha"]: reason = "head_degisti_veya_pr_kapali"
+    elif (pr.get("base") or {}).get("ref") != "master": reason = "base_ref_master_degil"
+    ids = own_checks(api, repo, payload["head_sha"], app_id)
+    if reason:
+        bad = check_payload(dict(result, conclusion="failure", report_sha256=""), repo, run_url)
+        bad["output"]["summary"] += "\n\nEski sonuc gecersiz: %s. Yeniden olcum gerekir." % reason
+        patch_all(api, repo, ids, bad)
+        return {"written": False, "reason": reason, "invalidated": len(ids)}
+    if ids:
+        out = patch_all(api, repo, ids, payload)
         return {"written": True, "action": "updated", "id": out.get("id"), "updated": len(ids), "conclusion": payload["conclusion"]}
     out = api.request("POST", "/repos/%s/check-runs" % repo, payload)
     return {"written": True, "action": "created", "id": out.get("id"), "conclusion": payload["conclusion"]}
@@ -254,7 +270,28 @@ def self_test():
             return super().request(method, path, payload)
     before = len(FakeApi.posts)
     out5 = write_check(result, tok, "o/r", "123", api_cls=NonMaster)
-    t("A15 son API okumasında base master degilse check yazilmaz", out5.get("written") is False and out5.get("reason") == "base_ref_master_degil" and len(FakeApi.posts) == before)
+    last = [x[2] for x in FakeApi.posts[before:] if x[0] in ("PATCH", "POST")]
+    t("A15 taban master degilse success yazilmaz, eski kendi sonucu failure olur", out5.get("written") is False and out5.get("reason") == "base_ref_master_degil"
+      and out5.get("invalidated") == 1 and [x["conclusion"] for x in last] == ["failure"] and "RAPOR:" not in last[0]["output"]["summary"])
+    before = len(FakeApi.posts); out6 = write_check(result, tok, "o/r", "123", api_cls=Closed)
+    last = [x for x in FakeApi.posts[before:] if x[0] in ("PATCH", "POST")]
+    t("A17 head degistiyse eski head'deki kendi success'i failure olur", out6.get("invalidated") == 1 and [(x[0], x[2]["conclusion"], x[2]["head_sha"]) for x in last] == [("PATCH", "failure", head)])
+    class Merged(FakeApi):
+        def request(self, method, path, payload=None):
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "closed", "merged": True, "head": {"sha": head}, "base": {"ref": "master"}}
+            return super().request(method, path, payload)
+    before = len(FakeApi.posts); out7 = write_check(result, tok, "o/r", "123", api_cls=Merged)
+    t("A18 merge edilmis PR'in sonucu degistirilmez", out7.get("reason") == "pr_merge_edildi" and len(FakeApi.posts) == before)
+    tried = []
+    class Half(Multi):
+        def request(self, method, path, payload=None):
+            if method == "PATCH":
+                tried.append(path)
+                if path.endswith("/89"): raise OSError("429")
+            return super().request(method, path, payload)
+    try: write_check(dict(result, conclusion="failure"), tok, "o/r", "123", api_cls=Half); half = False
+    except ValueError: half = True
+    t("A19 bir PATCH hata verse de kalan kayitlar denenir ve sonuc FAIL olur", half and len(tried) == 2)
     import base64
     jwtv = jwt_rs256("123", key, now=2000000000)
     payload = json.loads(base64.urlsafe_b64decode(jwtv.split(".")[1] + "==").decode())

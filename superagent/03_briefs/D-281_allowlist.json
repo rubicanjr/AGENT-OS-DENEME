@@ -48,8 +48,8 @@
     "scripts/review_provider_probe.py": 140,
     "scripts/review_runner.py": 1610,
     ".github/workflows/authoritative-gate.yml": 70,
-    "scripts/authoritative_gate.py": 360,
-    "scripts/github_app_check.py": 280
+    "scripts/authoritative_gate.py": 380,
+    "scripts/github_app_check.py": 330
   },
   "frozen": [
     "office_events.jsonl",

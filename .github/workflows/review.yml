@@ -18,7 +18,7 @@ jobs:
     # Guvenilir is yalniz master/default-branch workflow'undan kosar; PR kodu checkout edilmez ve calistirilmaz.
     # environment secret'lari repo secret'larindan ayridir; deployment branch yalniz master olmalidir.
     environment: review
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.ref == 'refs/heads/master' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     permissions:

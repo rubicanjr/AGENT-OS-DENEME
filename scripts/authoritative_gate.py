@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """D-281 authoritative gate olcum adimi: PR'i API'den cozer, PR kodunu calistirmadan master ci_gate'i kosar, check sonucunu JSON'a yazar."""
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, textwrap
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -238,8 +238,19 @@ def self_test():
     pre, post = wf.split("- name: agentos-gate check-run yaz", 1)
     t("G09 App private key yalniz check yazan son adimda", "AGENTOS_GATE_PRIVATE_KEY" not in pre and "AGENTOS_GATE_PRIVATE_KEY" in post and "neutral" not in post and "skipped" not in post)
     vw = open(".github/workflows/verify.yml", encoding="utf-8").read()
-    t("G10 promote gecis donemi: App ID yoksa eski gate, varsa app.id-pinli agentos-gate; eski gate job kalir",
-      "AGENTOS_GATE_APP_ID" in vw and ".app.id ==" in vw and 'select(. == "gate" or . == "ubuntu" or . == "windows")' in vw and "  gate:" in vw)
+    pr_run = textwrap.dedent(vw.split("  promote:\n", 1)[1].split("        run: |\n", 1)[1])
+    def promote(app, gate=1):
+        """Gercek promote betigini sahte gh ile kosar: butun check'ler success; stable yazimi `yaz` dosyasina duser."""
+        d = tempfile.mkdtemp(prefix="_ag_promote_", dir=root)
+        try:
+            with open(os.path.join(d, "gh"), "w", encoding="utf-8") as fh:
+                fh.write('#!/bin/sh\ncase "$*" in *"/pulls"*) echo %s ;; *agentos-gate*) echo %d ;; *check-runs*gate*) echo 3 ;; *check-runs*) echo 2 ;; *PATCH*|*POST*) echo x > "%s/yaz" ;; esac\n' % (sha, gate, d))
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            p = subprocess.run(["bash", "-c", pr_run], env={"PATH": d + os.pathsep + os.environ["PATH"], "REPO": repo, "SHA": sha, "AGENTOS_GATE_APP_ID": app}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+            return p.returncode, os.path.exists(os.path.join(d, "yaz"))
+        finally: shutil.rmtree(d, ignore_errors=True)
+    t("G10 promote: App ID yok/bozuksa stable yazilmaz, App-pinli success varsa yazilir",
+      promote("") == (1, False) and promote("12x") == (1, False) and promote("123", 0) == (1, False) and promote("123") == (0, True) and ".app.id ==" in vw)
     def fjfork(path):
         if "/pulls/7" in path: return {"state": "open", "number": 7, "user": {"login": "devin"}, "head": {"sha": sha, "ref": branch, "repo": {"full_name": "evil/fork"}}, "base": {"ref": "master"}}
         raise OSError("unknown")
