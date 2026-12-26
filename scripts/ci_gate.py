@@ -35,11 +35,9 @@ WIN_BAD = re.compile(r'[\\:*?"<>|\x00-\x1f]|~[0-9]')
 WIN_RES = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.I)
 DOCS = ("superagent/", "external_refs/")  # kararsiz (docs-only) PR'in *.md degistirebilecegi dizinler
 VFIELDS = ("decision_id", "verdict", "frozen_violations", "builder_actor", "verifier_actor", "verified_at", "checks")
-
 class R:
     def __init__(self, quiet=False):
         self.fail, self.lines, self.quiet = 0, [], quiet
-
     def say(self, line):
         self.lines.append(line)
         if not self.quiet: print(line, flush=True)
@@ -414,12 +412,14 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
         hist = []
         perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch, history_out=hist)
         for note in hist[:10]: r.say("  onceki review hükmü: " + note)
-        if [k for k, _ in perrs] == ["harness_diff"]:
-            berrs = operator_bootstrap_errors(reg, head)
-            for kod, detay in berrs[:4]: r.say("  bootstrap hatasi %s: %s" % (kod, detay))
-            r.say("  harness bootstrap operator onayi: " + ("OK" if not berrs else "FAIL"))
-            if not berrs: perrs = []
+        zorunlu_onay = zorunlu and isinstance(reg.get("github-actions"), dict) and reg["github-actions"].get("operator_onay_zorunlu") is True
+        harness_only = [k for k, _ in perrs] == ["harness_diff"]
+        berrs = operator_bootstrap_errors(reg, head) if harness_only or zorunlu_onay else []
+        for kod, detay in berrs[:4]: r.say("  bootstrap hatasi %s: %s" % (kod, detay))
+        r.say("  operator bootstrap onayi: " + ("OK" if not berrs else "FAIL"))
+        if not berrs and harness_only: perrs = []
         for kod, detay in perrs[:6]: r.say("  provenance hatasi %s: %s" % (kod, detay))
+        r.chk("korunan yol operator GitHub onayi: OWNER + APPROVED + current-head (gerektiginde)", not berrs)
         r.chk("github-actions review provenance: run/artifact/rapor baytlari ve head_sha zinciri API'den dogrulandi (hata=%d)" % len(perrs), not perrs)
 
 def gate(root, base_ref, head_ref, branch, run_check=None, r=None, review_check=None):
@@ -982,10 +982,10 @@ def self_test():
         t("R08 url_tipi uyusmuyor (claude + devin_session) -> FAIL", rvar("d-200-rk8", "url_tipi", jreg([dict(REG0[0], url_tipi="devin_session")] + REG0[1:])))
         t("R09 kritik olmayan kimlik kritik PR'da -> FAIL", rvar("d-200-rk9", "guvenlik-kritik PR", jreg(REG0), url=SURL, mut={"reviewer": "devin-separate-session"}))
         t("R10 gecerli defter + human (bos URL) kritik PR -> PASS", regvar("d-200-rk10", jreg(REG0), mut={"reviewer": "human", "session_url": None}).run("d-200-rk10").fail == 0)
-        REGA = jreg([dict(x, zorunlu=True) if x["kimlik"] == "github-actions" else x for x in REG0])
+        REGA = jreg([dict(x, zorunlu=True, operator_onay_zorunlu=True) if x["kimlik"] == "github-actions" else x for x in REG0])
         t("AP5 shadow gecis fixture'i: zorunlu=False iken legacy kritik reviewer kapanirdi (tarihsel gecis)", regvar("d-200-ap-shadow", jreg(REG0)).run("d-200-ap-shadow").fail == 0)
         t("AP6 enforce gecis: BUILDER'in ekledigi claude/deepseek/human kaydi korunan PR'i geciremez", all(rvar("d-200-ap-" + who, "Actions-provenance zorunlu", REGA, mut={"reviewer": who, "session_url": None if who in ("deepseek", "human") else CURL}) for who in ("claude", "deepseek", "human")))
-        t("AP7 enforce gecis: github-actions + provenance OK -> PASS", regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None}).run("d-200-ap-enforced", review_check=provok).fail == 0)
+        t("AP7 birlesik taslak: github-actions + provenance OK ama operator onayi yok -> FAIL", failed(regvar("d-200-ap-enforced", REGA, mut={"reviewer": "github-actions", "session_url": None}).run("d-200-ap-enforced", review_check=provok), "operator GitHub onayi"))
         qtmp = regvar("d-200-ap-tamper", REGA, mut={"reviewer": "deepseek", "session_url": None}); qtmp.commit({REGISTRY: jreg(REG0)})  # PR defterini gevsetmeye calisir
         t("AP9 PR icindeki registry gevsetmesi enforcement'i devre disi birakamaz -> FAIL", failed(qtmp.run("d-200-ap-tamper"), "Actions-provenance zorunlu"))
         hb = lambda *a: [("harness_diff", "x")]
@@ -1008,6 +1008,8 @@ def self_test():
             qtmp2 = actions_pr("d-200-ap-boot-ok")
             globals()["operator_bootstrap_errors"] = lambda reg, head: []
             t("AP11 gercek validate + gercek runner ci_verify siniflandirmasi, gecerli onay -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=realh).fail == 0)
+            qtmp5 = regvar("d-200-ap-normal-onay", REGA, mut={"reviewer": "github-actions", "session_url": None})
+            t("AP15 normal korunan yol Actions artifact + gecerli operator onayi -> PASS", qtmp5.run("d-200-ap-normal-onay", review_check=provok).fail == 0)
             qtmp3 = regvar("d-200-ap-boot-extra", REGA, mut={"reviewer": "github-actions", "session_url": None})
             t("AP12 harness_diff + ek provenance hatasi operator onayiyla acilamaz -> FAIL", failed(qtmp3.run("d-200-ap-boot-extra", review_check=lambda *a: [("harness_diff", "x"), ("artifact_run", "x")]), "github-actions review provenance"))
             qtmp4 = regvar("d-200-ap-registry", REGA, mut={"reviewer": "github-actions", "session_url": None}); qtmp4.commit({REGISTRY: jreg(REG0)})
@@ -1015,7 +1017,7 @@ def self_test():
             t("AP13 registry zorunlulugunu gevseten PR + temiz AI kaydi, onay yok -> FAIL", failed(qtmp4.run("d-200-ap-registry", review_check=hb), "github-actions review provenance"))
         finally: globals()["operator_bootstrap_errors"] = oldboot
         pent = {x.get("kimlik"): x for x in json.loads(open(os.path.join(ROOT, REGISTRY), encoding="utf-8-sig").read()).get("reviewers", []) if isinstance(x, dict)}
-        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and pent.get("github-actions", {}).get("bootstrap_operator") == "rubicanjr" and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
+        t("AP8 production registry: github-actions zorunlu=True, legacy kimlikler hala kritik ama enforcement'ta yetersiz", pent.get("github-actions", {}).get("zorunlu") is True and pent.get("github-actions", {}).get("bootstrap_operator") == "rubicanjr" and pent.get("github-actions", {}).get("operator_onay_zorunlu") is True and all(pent.get(x, {}).get("kritik") is True for x in ("claude", "deepseek", "human", "github-actions")))
         p = reviewed("d-200-atif", cite=False)
         t("G46 review raporu reviewed_sha'yi icermiyor -> FAIL", failed(p.run("d-200-atif"), "metin olarak"))
         p, x = recorded("d-200-olay")
