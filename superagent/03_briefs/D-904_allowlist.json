@@ -1,0 +1,37 @@
+{
+ "decision": "D-904",
+ "unfrozen": [
+  "tools/rapor_satiri.py",
+  "scripts/ci_regression.txt",
+  "scripts/office_verifier_d904.ps1",
+  "superagent/03_briefs/D-904_BRIEF.md",
+  "superagent/03_briefs/D-904_allowlist.json",
+  "superagent/03_briefs/D-904_REPORT.md",
+  "superagent/03_briefs/D-904_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-904.json",
+  "superagent/04_docs_memory_context/qa_reports/D-904-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "tools/rapor_satiri.py": "yeni dosya: satir, red, self_test, main",
+  "superagent/00_charter/DECISION_LOG.md": "yalniz D-904 kapanis satiri eklenir",
+  "scripts/ci_regression.txt": "yalniz rapor_satiri 5 satiri eklenir"
+ },
+ "limits": {
+  "tools/rapor_satiri.py": 60,
+  "scripts/office_verifier_d904.ps1": 135,
+  "superagent/03_briefs/D-904_BRIEF.md": 60,
+  "superagent/03_briefs/D-904_allowlist.json": 45,
+  "superagent/03_briefs/D-904_REPORT.md": 50,
+  "superagent/04_docs_memory_context/qa_reports/D-904.json": 20,
+  "scripts/ci_regression.txt": 45
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "rapor_satiri",
+  "incident_log",
+  "journal_sha_unchanged"
+ ]
+}
