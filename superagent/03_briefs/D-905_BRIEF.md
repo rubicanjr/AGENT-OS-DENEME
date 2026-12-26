@@ -7,8 +7,8 @@ Inceleyiciye `check_review` govdesi gosteriliyor, ama govdedeki `reg` degerinin 
 ARCHITECT + BUILDER: Devin. Bagimsiz inceleme: master'daki `review` workflow'u.
 
 ## KAPSAM
-- `scripts/review_runner.py` `gate_contract`: master calisma agacindaki defterin `reviewers` listesi sozlesmeye eklenir. Defter yoksa ya da bozuksa inceleme FAIL olur.
-- Self-test V13b: defter sozlesmede; defter yoksa hata.
+- `scripts/review_runner.py` `gate_contract`: master calisma agacindaki defterin `reviewers` listesi sozlesmeye eklenir. Kapi defteri kabul etmeyecekse inceleme FAIL olur.
+- Self-test V13b: defter sozlesmede; defter yok, bozuk, version!=1 ya da listesizse hata (kapinin kuraliyla ayni).
 - `scripts/office_verifier_d905.ps1`: D-139 sablonunun kopyasi.
 
 ## KAPSAM DISI

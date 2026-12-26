@@ -568,8 +568,12 @@ def gate_contract(root="."):
     if not os.path.exists(path): raise ReviewError("trusted ci_gate.py yok; kapi sozlesmesi kurulamaz")
     body = "def secmeli degil, TRUST/master scripts/ci_gate.py alintisidir.\n\n" + extract_py_function(path, "check_record") + "\n\n" + extract_py_function(path, "check_review")
     regp = os.path.join(root, "superagent/00_charter/REVIEWER_REGISTRY.json")
-    try: reg = json.dumps(json.loads(open(regp, encoding="utf-8").read())["reviewers"], ensure_ascii=False, sort_keys=True)
-    except (OSError, ValueError, KeyError, TypeError): raise ReviewError("trusted REVIEWER_REGISTRY.json okunamadi; kapi sozlesmesi kurulamaz")
+    try: data = json.loads(open(regp, "rb").read().decode("utf-8-sig"))
+    except (OSError, ValueError): data = None
+    ver = data.get("version") if isinstance(data, dict) else None   # ci_gate.registry ile ayni kural
+    if not isinstance(ver, int) or isinstance(ver, bool) or ver != 1 or not isinstance(data.get("reviewers"), list):
+        raise ReviewError("trusted REVIEWER_REGISTRY.json yok/bozuk/version!=1; kapi sozlesmesi kurulamaz")
+    reg = json.dumps(data["reviewers"], ensure_ascii=False, sort_keys=True)
     body += "\n\ncheck_review'daki `reg` degeri (TRUST/master REVIEWER_REGISTRY.json; PR bunu degistiremez):\n" + reg
     return ("KAPI_SOZLESMESI_SHA256=" + hashlib.sha256(body.encode()).hexdigest() + "\n" + body).encode()
 
@@ -1184,10 +1188,14 @@ def self_test():
         if not ok: failures.append("V13")
         reg = json.loads(contract.decode().rsplit("\n", 1)[1])
         ok = any(x.get("kimlik") == "github-actions" and x.get("zorunlu") is True for x in reg)
-        os.makedirs(os.path.join(tmp, "kayitsiz/scripts")); shutil.copyfile("scripts/ci_gate.py", os.path.join(tmp, "kayitsiz/scripts/ci_gate.py"))
-        try: gate_contract(os.path.join(tmp, "kayitsiz")); ok = False
-        except ReviewError as x: ok = ok and "REVIEWER_REGISTRY" in str(x)
-        print(("[OK]   " if ok else "[FAIL] ") + "V13b sozlesme TRUST kayit defterini tasir; defter yoksa FAIL")
+        kd = os.path.join(tmp, "kayitsiz"); kp = os.path.join(kd, "superagent/00_charter/REVIEWER_REGISTRY.json")
+        os.makedirs(os.path.join(kd, "scripts")); os.makedirs(os.path.dirname(kp)); shutil.copyfile("scripts/ci_gate.py", os.path.join(kd, "scripts/ci_gate.py"))
+        for raw, gecerli in ((None, False), (b"{bozuk", False), (b'{"version": 2, "reviewers": []}', False), (b'{"version": 1, "reviewers": {}}', False),
+                             (b'\xef\xbb\xbf{"version": 1, "reviewers": []}', True)):
+            if raw is not None: open(kp, "wb").write(raw)
+            try: gate_contract(kd); ok = ok and gecerli
+            except ReviewError as x: ok = ok and not gecerli and "REVIEWER_REGISTRY" in str(x)
+        print(("[OK]   " if ok else "[FAIL] ") + "V13b sozlesme TRUST kayit defterini tasir; defter kurali ci_gate.registry ile ayni")
         if not ok: failures.append("V13b")
         os.makedirs(os.path.join(tmp, "scripts"), exist_ok=True)
         tmpl = b"# D-139 verifier\nparam([switch]$DryRun, [string]$BaseRef = '')\nWrite-Output D-139\n"
