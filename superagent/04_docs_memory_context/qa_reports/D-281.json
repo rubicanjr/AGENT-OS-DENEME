@@ -7,11 +7,11 @@
   "test_kapsami": 3,
   "fail_closed": 5,
   "olcum_durustlugu": 5,
-  "limit_pay": 5,
+  "limit_pay": 3,
   "dokuman_tutarlilik": 5,
   "gap_beyani": 5,
   "trap_raporu": 5
  },
- "total": 38,
- "not": "test_kapsami 3: v7.5+v7.6.1 dal-gecmisi/80-sweep olcumleri Linux + sahte GitHub API/saglayici/enjekte attestation verifier; gercek Actions/provider/attestation uretimi, environment secret izolasyonu ve Windows UNVERIFIED. Actions golge modda; review_provenance enforcement ve gercek kabul testlerine kadar acik. prompt_injection, artifact_delete, empty_change_verdict_shopping, base_retarget_lock, admin_bypass ve private_zero_cost_review_isolation gapleri acik. 32773bf icin koordinatorun ilettigi DeepSeek sonucu yuksek 2 orta 4 dusuk 3; PASS review kaydi yazilmadi/uydurma yok. v7.6.2 kucuk duzeltme: provider probe schema 6 + self-test, O-3 token izinleri belgelendi, public repo olcumu not edildi."
+ "total": 36,
+ "not": "Birlesik kapsam: D-281 provenance/attestation + D-282 enforcement taslaginin tek PR hali; korunan yolda Actions artifact zinciri + operator GitHub onayi zorunlu. test_kapsami 3: Linux + sahte GitHub API/saglayici/enjekte attestation verifier; AP15 normal korunan yolu gercek production validate + artifact zinciriyle olcer, ancak gercek Actions/provider/attestation/environment secret izolasyonu ve Windows UNVERIFIED. limit_pay 3: runner 1519/1520, provenance 849/850, ci_gate 1073/1075. Bagimsiz PASS review kaydi uydurulmadi; prompt_injection, gate_job_spoof, llm_review_quality, review_provenance ve diger gapler acik. B-1 DUSUK: agent_loop/eval_runner/respan_microtest protected listesinde yok."
 }

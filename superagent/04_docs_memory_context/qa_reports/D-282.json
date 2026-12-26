@@ -13,5 +13,5 @@
   "trap_raporu": 5
  },
  "total": 36,
- "not": "test_kapsami 3: AP10/AP11 gercek review_provenance.validate + gercek runner ci_verify siniflandirmasiyla sahte API uzerinde olculdu; gercek GitHub enforcement, review environment ve sahte-gate PR kabul testi UNVERIFIED. limit_pay 3: ci_gate 1071/1075, bootstrap 136/140, runner 1519/1520, provenance 849/850; bicim-only bosluk sikistirilmasi var. gate_job_spoof, prompt_injection ve D-281 provenance gapleri acik; harness bootstrap reviews API tarafi gercek GitHubda UNVERIFIED; submitted_at/id siralamasi B18-B21 ile olculdu. Bagimsiz inceleme sonucu uydurulmadi."
+ "not": "Tarihsel D-282 snapshot; bagimsiz karar acilmadi, D-281 tek-PR kapsamina katildi. test_kapsami 3: AP10/AP11 gercek review_provenance.validate + gercek runner ci_verify siniflandirmasiyla sahte API uzerinde olculdu; gercek GitHub enforcement, review environment ve sahte-gate PR kabul testi UNVERIFIED. limit_pay 3: ci_gate 1071/1075, bootstrap 136/140, runner 1519/1520, provenance 849/850; bicim-only bosluk sikistirilmasi var. gate_job_spoof, prompt_injection ve D-281 provenance gapleri acik; harness bootstrap reviews API tarafi gercek GitHubda UNVERIFIED; submitted_at/id siralamasi B18-B21 ile olculdu. Bagimsiz inceleme sonucu uydurulmadi."
 }

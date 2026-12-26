@@ -1,7 +1,9 @@
 # D-282 BRIEF — Actions provenance enforcement
 
+Durum notu (2026-12-26): bagimsiz D-282 karari acilmadi; bu dosya tarihsel tasarim alt belgesi olarak D-281 tek-PR kapsamina katildi. Baglayici guncel brief `D-281_BRIEF.md`.
+
 ## KARAR ID
-D-282 · D-281 ucu uzerine yigilmis ayri enforcement karari. Bagimsiz inceleme kaydi bu brief'te uydurulmaz.
+D-282 (tarihsel taslak numarasi) · D-281 ucu uzerine yigilmis ayri enforcement karari olarak tasarlanmisti; operator karariyla D-281 tek-PR kapsamina katildi. Bagimsiz inceleme kaydi bu brief'te uydurulmaz.
 
 ## ROL
 ARCHITECT + BUILDER ayni ajan; VERIFIER GitHub Actions; COMMITTER operator. FULL_SECURE: korunan yol ve review mekanizmasi degisiyor.

@@ -1,5 +1,7 @@
 # D-282 RAPOR — Actions provenance enforcement (v4 review-order fix)
 
+Durum notu (2026-12-26): bu rapor `5ff4e48` tarihsel D-282 snapshot'idir; bagimsiz D-282 karari acilmadi ve icerik D-281 tek-PR kapsamina katildi. Guncel dosya/hash/test olcumleri `D-281_REPORT.md` dosyasindadir.
+
 Hedef: korunan yola dokunan PR'lerde BUILDER'in ekledigi legacy `claude`/`deepseek`/`human` review kaydini yetersiz birakmak; yalniz D-281 provenance zincirinden gecen `github-actions` kaydini kabul etmek. Bu rapor bagimsiz inceleme sonucu UYDURMAZ.
 
 ## Dosya tablosu (satir / sha256-ilk16 / yol)

@@ -6,7 +6,7 @@
   {"kimlik": "deepseek", "model": "deepseek/deepseek-v4.1-flash:free", "url_tipi": "bos_ya_da_https",
    "kritik": true, "yeterlilik": {"karar": "D-218", "tarih": "2026-12-19", "skor": "yok", "not": "operator karari; sinavsiz, D-194 golge/kor yeterlilik yolu supersede"}},
   {"kimlik": "github-actions", "model": "actions/review-workflow", "url_tipi": "yok",
-   "kritik": true, "yeterlilik": {"karar": "D-281", "tarih": "2026-12-26", "skor": "yok", "not": "birlesik taslak; korunan yolda Actions provenance + operator GitHub onayi zorunlu; 32773bf DeepSeek incelemesi yuksek 2 orta 4 dusuk 3, kapanis review kaydi yok"}, "zorunlu": true, "bootstrap_operator": "rubicanjr", "operator_onay_zorunlu": true},
+   "kritik": true, "yeterlilik": {"karar": "D-281", "tarih": "2026-12-26", "skor": "yok", "not": "birlesik D-281 karari; korunan yolda Actions provenance + operator GitHub onayi zorunlu; 32773bf DeepSeek incelemesi yuksek 2 orta 4 dusuk 3, kapanis review kaydi yok"}, "zorunlu": true, "bootstrap_operator": "rubicanjr", "operator_onay_zorunlu": true},
   {"kimlik": "devin-separate-session", "model": "devin/swe-2.1", "url_tipi": "devin_session",
    "kritik": false, "yeterlilik": {"karar": "D-175", "tarih": "2026-11-20", "skor": "-", "not": "kritik degil"}}
 ]}
