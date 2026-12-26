@@ -32,3 +32,4 @@ test_pilot_kilit 15
 test_pilot_durum 14
 test_office_pilot 42
 test_pairing_store 23
+rapor_satiri 5

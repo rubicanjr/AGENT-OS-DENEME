@@ -8,7 +8,8 @@ PR'in asil amaci: guvenilir master workflow'unun urettigi gecerli inceleme rapor
 ARCHITECT + BUILDER: Devin. Bagimsiz inceleme: `review` workflow'u. Merge edilmeyecek.
 
 ## KAPSAM
-- `scripts/rapor_satiri.py` (yeni): stdin -> tek satir. Dosya acmaz, aga cikmaz, surec baslatmaz.
+- `tools/rapor_satiri.py` (yeni): stdin -> tek satir. Dosya acmaz, aga cikmaz, surec baslatmaz.
+- `scripts/ci_regression.txt`: yalniz `rapor_satiri 5` satiri eklenir.
 - `scripts/office_verifier_d904.ps1`: D-139 sablonunun bayt-esit kopyasi (yalniz karar numarasi farkli).
 
 ## KAPSAM DISI
