@@ -1,0 +1,34 @@
+{
+  "decision_id": "D-904",
+  "reviewer": "github-actions",
+  "builder": "devin",
+  "reviewed_sha": "c43537823650f46606d1bd0381a2e204ce09153d",
+  "yuksek": 1,
+  "orta": 2,
+  "dusuk": 2,
+  "report_sha256": "d54eed7245abeaea5d2046e641402581736e22488afeaefaa7ac6995b1558bf5",
+  "session_url": "",
+  "reviewer_model": "deepseek-v4.1-flash-free",
+  "builder_model": "devin",
+  "not": "GitHub Actions review workflow artifact'indan provenance ile uretildi; kayit kapanisi yerel review_closing.py ile yazildi.",
+  "kanit": [
+    {
+      "exit": 0,
+      "komut": "git diff --stat 96d9fd2f77abab70191c34918d434b0bbcace254...c43537823650f46606d1bd0381a2e204ce09153d"
+    },
+    {
+      "exit": 0,
+      "komut": "git diff --check 96d9fd2f77abab70191c34918d434b0bbcace254...c43537823650f46606d1bd0381a2e204ce09153d"
+    },
+    {
+      "exit": 0,
+      "komut": "git merge-base --is-ancestor 96d9fd2f77abab70191c34918d434b0bbcace254 c43537823650f46606d1bd0381a2e204ce09153d"
+    }
+  ],
+  "provenance": {
+    "run_url": "https://github.com/rubicanjr/AGENT-OS-DENEME/actions/runs/51992031011",
+    "artifact_id": 17929381666,
+    "artifact_digest": "sha256:a0e5dd23a0d41ab1f3e924e7f132f353670ef0d8f7d80755d271a4f9becfc886",
+    "source_run_id": 51989907191
+  }
+}
