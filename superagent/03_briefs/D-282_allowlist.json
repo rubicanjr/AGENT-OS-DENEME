@@ -26,7 +26,7 @@
     "superagent/04_docs_memory_context/qa_reports/D-282.json",
     "superagent/00_charter/DECISION_LOG.md"
   ],
-  "unfreeze_scope": "D-281 ucu uzerinde Actions-provenance enforcement: github-actions zorunlu=true, legacy reviewer kayitlari korunan PR icin yetersiz; yalniz harness_diff durumunda TRUST registrydeki sabit operatorun mekanik olculen GitHub approvali bootstrap olur; gate spoof threat modeli ve D-283 app taslagı belgelenir; ortak harness siniflandirma modulu registry/protected/authority yollarini operator onayina baglar ve runner harness PR icin harness=true artifact uretir",
+  "unfreeze_scope": "D-281 ucu uzerinde Actions-provenance enforcement: github-actions zorunlu=true, legacy reviewer kayitlari korunan PR icin yetersiz; yalniz harness_diff durumunda TRUST registrydeki sabit operatorun mekanik olculen GitHub approvali bootstrap olur; gate spoof threat modeli ve D-283 app taslagı belgelenir; ortak harness siniflandirma modulu registry/protected/authority yollarini operator onayina baglar ve runner harness PR icin harness=true artifact uretir; bootstrap reviews submitted_at/id ile siralanir",
   "limits": {
     "scripts/review_runner.py": 1520,
     "scripts/review_provenance.py": 850,
@@ -36,7 +36,7 @@
     "scripts/ci_verify.sh": 95,
     "scripts/review_provider_probe.py": 140,
     "scripts/review_closing.py": 170,
-    "scripts/review_bootstrap.py": 130,
+    "scripts/review_bootstrap.py": 140,
     "scripts/review_harness.py": 70,
     "scripts/review_provenance_testkit.py": 60
   },
