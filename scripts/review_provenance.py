@@ -90,7 +90,7 @@ def artifact_history_facts(zdata):
     except (zipfile.BadZipFile, ValueError, UnicodeDecodeError, KeyError, TypeError):
         return None
 
-def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes, verify_attestation=gh_attestation_verify, history_out=None):
+def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_json=gh_json, fetch_bytes=gh_bytes, verify_attestation=gh_attestation_verify, history_out=None, facts_out=None):
     """Hata listesi dondurur; bos liste = gecerli. Ag/zip hatasi fail-closed."""
     errors = []
     try:
@@ -168,6 +168,7 @@ def validate(record, report, repo, decision, reviewed_sha, head_branch, fetch_js
         if len(body) > MAX_REPORT: err(errors, "report_size", "rapor sinir ustu")
         if body != report: err(errors, "report_bytes", "committed rapor artifact baytlariyla ayni degil")
         if hashlib.sha256(body).hexdigest() != record.get("report_sha256"): err(errors, "report_hash", "report_sha256 artifact raporuyla uyusmuyor")
+        if facts_out is not None: facts_out["artifact_report_sha256"] = hashlib.sha256(body).hexdigest()
         vv = verdicts(body)
         if vv is None: err(errors, "artifact_verdict", "artifact raporunda tek verdict satiri yok")
         elif vv != (record.get("yuksek"), record.get("orta"), record.get("dusuk")):
@@ -651,12 +652,15 @@ def self_test():
             return attfail
         rp = repbodyx + (b"x" if mut == "report" else b"")
         hist = []
-        got = validate(r, rp, repo, decision, sha, branch, fj, fb, av, history_out=hist)
+        facts = {}
+        got = validate(r, rp, repo, decision, sha, branch, fj, fb, av, history_out=hist, facts_out=facts)
+        api_counts[name + "|facts"] = facts
         api_counts[name] = sum(1 for x in calls if "/actions/workflows/review.yml/runs?" in x)
         api_counts[name + "|runsurl"] = next((x for x in calls if "/actions/workflows/review.yml/runs?" in x), "")
         api_counts[name + "|hist"] = list(hist)
         api_counts[name + "|att"] = sorted(attcalls)
         ok = bool(got) if want else not got
+        if not want: ok = ok and facts.get("artifact_report_sha256") == hashlib.sha256(repbodyx).hexdigest()
         if wantcode is not None: ok = ok and any(kod == wantcode for kod, _ in got)
         if wanttext is not None: ok = ok and any(wanttext in detay for _, detay in got)
         print(("[OK]   " if ok else "[FAIL] ") + name + (" -> " + repr(got[:2]) if got else ""))

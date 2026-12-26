@@ -6,6 +6,7 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 ISO_Z_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+RAPOR_RE = re.compile(r"^RAPOR: ([0-9a-f]{16})$", re.M)
 
 def _err(kod, detay):
     return [(kod, detay)]
@@ -38,7 +39,16 @@ def gh_reviews(repo, prnum):
     try: return json.loads(p.stdout.decode("utf-8", "replace"))
     except ValueError: return None
 
-def errors(operator, head_sha, env=None, fetch=None):
+def report_code_error(body, expected):
+    """Onay govdesindeki RAPOR kodunu artifact-rapor hash ilk 16 hex ile esler."""
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected): return "rapor_hash_bekleniyor"
+    rows = RAPOR_RE.findall(body.replace("\r\n", "\n")) if isinstance(body, str) else []
+    if not rows: return "rapor_hash_yok"
+    if len(set(rows)) != 1: return "rapor_hash_coklu"
+    if rows[0] != expected[:16]: return "rapor_hash_yanlis"
+    return None
+
+def errors(operator, head_sha, env=None, fetch=None, expected_report_sha256=None):
     """Operator onayi hatalari; bos liste = harness-diff icin dar bootstrap onayi gecerli."""
     env = os.environ if env is None else env
     if not isinstance(operator, str) or not LOGIN_RE.fullmatch(operator): return _err("operator_yok", "TRUST registry bootstrap_operator eksik/gecersiz")
@@ -62,22 +72,26 @@ def errors(operator, head_sha, env=None, fetch=None):
             rid, ts = x.get("id"), iso_z(x.get("submitted_at"))
             if not isinstance(rid, int) or isinstance(rid, bool): return _err("review_id", "operator review id int degil")
             if ts is None: return _err("review_submitted_at", "operator review submitted_at ISO8601/Z degil")
-            kayitlar.append((ts, rid, state, x.get("commit_id"), x.get("author_association")))
+            kayitlar.append((ts, rid, state, x.get("commit_id"), x.get("author_association"), x.get("body")))
     if not kayitlar: return _err("operator_onay_yok", "operator review kaydi yok")
     kayitlar.sort(key=lambda z: (z[0], z[1]))
     son = kayitlar[-1][2:]
     if son[0] != "APPROVED": return _err("operator_onay_durumu", "son operator karari APPROVED degil: %s" % son[0])
     if son[1] != head_sha: return _err("operator_onay_eski", "approval commit_id guncel head degil")
     if son[2] != "OWNER": return _err("operator_owner_degil", "operator author_association OWNER degil")
+    rh = report_code_error(son[3], expected_report_sha256)
+    if rh: return _err(rh, "operator onay govdesindeki RAPOR kodu artifact rapor hash ilk16 ile esit degil")
     return []
 
 def _selftest():
     head, op = "a" * 40, "rubicanjr"
     baseenv = {"GITHUB_REPOSITORY": "rubicanjr/AGENT-OS", "GITHUB_EVENT_PATH": ""}
-    def review(login=op, typ="User", state="APPROVED", commit=head, assoc="OWNER", rid=None, submitted=None):
+    rexphash = "f" * 64
+    def review(login=op, typ="User", state="APPROVED", commit=head, assoc="OWNER", rid=None, submitted=None, body=None):
         review.n = getattr(review, "n", 0) + 1; n = rid if rid is not None else review.n
         return {"id": n, "submitted_at": submitted if submitted is not None else "2024-01-01T00:%02d:00Z" % review.n,
-                "user": {"login": login, "type": typ}, "state": state, "commit_id": commit, "author_association": assoc}
+                "user": {"login": login, "type": typ}, "state": state, "commit_id": commit, "author_association": assoc,
+                "body": "ok\nRAPOR: " + rexphash[:16] + "\n" if body is None else body}
     goodrows = [review()]
     def run(rows, env=None, mutop=op, muthead=head):
         ev = dict(baseenv); ev.update(env or {})
@@ -86,7 +100,7 @@ def _selftest():
             fd, ep = tempfile.mkstemp(); os.close(fd)
             with open(ep, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": "devin-ai-integration[bot]"}}}, f)
             ev["GITHUB_EVENT_PATH"] = ep
-        try: return errors(mutop, muthead, env=ev, fetch=lambda r, n: rows)
+        try: return errors(mutop, muthead, env=ev, fetch=lambda r, n: rows, expected_report_sha256=rexphash)
         finally:
             if ev.get("GITHUB_EVENT_PATH", "").startswith("/tmp/"): os.unlink(ev["GITHUB_EVENT_PATH"])
     ok = 0
@@ -106,20 +120,20 @@ def _selftest():
     t("B10 change request sonrasi current-head reapproval -> PASS", run([review(state="CHANGES_REQUESTED"), review()]) == [])
     t("B11 DISMISSED -> FAIL", kod([review(state="DISMISSED")]) == "operator_onay_durumu")
     t("B12 COLLABORATOR OWNER degil -> FAIL", kod([review(assoc="COLLABORATOR")]) == "operator_owner_degil")
-    t("B13 operator login registry'de yok/gecersiz -> FAIL", errors("", head, env=baseenv)[0][0] == "operator_yok")
-    t("B14 event payload yok -> FAIL", errors(op, head, env=baseenv, fetch=lambda r, n: goodrows)[0][0] == "event_yok")
+    t("B13 operator login registry'de yok/gecersiz -> FAIL", errors("", head, env=baseenv, expected_report_sha256=rexphash)[0][0] == "operator_yok")
+    t("B14 event payload yok -> FAIL", errors(op, head, env=baseenv, fetch=lambda r, n: goodrows, expected_report_sha256=rexphash)[0][0] == "event_yok")
     ev = dict(baseenv)
     import tempfile
     fd, ep = tempfile.mkstemp(); os.close(fd)
     with open(ep, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": op}}}, f)
     ev["GITHUB_EVENT_PATH"] = ep
-    t("B15 operator PR yazari ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
+    t("B15 operator PR yazari ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows, expected_report_sha256=rexphash)[0][0] == "operator_pr_yazari")
     os.unlink(ep)
     t("B16 login esitligi harf duyarsiz -> PASS", run([review(login="RubiCanJr")], mutop="rubicanjr") == [])
     fd, ep2 = tempfile.mkstemp(); os.close(fd)
     with open(ep2, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": "RubiCanJr"}}}, f)
     ev["GITHUB_EVENT_PATH"] = ep2
-    t("B17 PR yazari harf farkiyla operator ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows)[0][0] == "operator_pr_yazari")
+    t("B17 PR yazari harf farkiyla operator ise bootstrap yok -> FAIL", errors(op, head, env=ev, fetch=lambda r, n: goodrows, expected_report_sha256=rexphash)[0][0] == "operator_pr_yazari")
     os.unlink(ep2)
     oldok = review(rid=1, submitted="2024-01-01T00:01:00Z")
     newcr = review(state="CHANGES_REQUESTED", rid=2, submitted="2024-01-01T00:02:00Z")
@@ -129,8 +143,26 @@ def _selftest():
     t("B19 karisik sirada yeni APPROVED kazanir -> PASS", run([newok, oldcr]) == [])
     t("B20 submitted_at ISO8601/Z degil -> FAIL", kod([review(submitted="2024-01-01 00:05:00")]) == "review_submitted_at")
     t("B21 review id int degil -> FAIL", kod([review(rid="5")]) == "review_id")
-    print("SELFTEST %s (%d/21)" % ("PASS" if ok == 21 else "FAIL", ok))
-    return 0 if ok == 21 else 1
+    t("B22 RAPOR satiri yok -> FAIL", kod([review(body="onay")]) == "rapor_hash_yok")
+    t("B23 RAPOR kodu yanlis/eski rapor -> FAIL", kod([review(body="RAPOR: " + "0" * 16)]) == "rapor_hash_yanlis")
+    t("B24 birden cok farkli RAPOR kodu -> FAIL", kod([review(body="RAPOR: " + rexphash[:16] + "\nRAPOR: " + "0" * 16)]) == "rapor_hash_coklu")
+    t("B25 ayni RAPOR kodu tekrarli -> PASS", run([review(body="RAPOR: " + rexphash[:16] + "\nRAPOR: " + rexphash[:16])]) == [])
+    t("B26 buyuk hex RAPOR satiri exact-match degil -> FAIL", kod([review(body="RAPOR: " + rexphash[:16].upper())]) == "rapor_hash_yok")
+    ok27 = ok28 = False
+    import tempfile as _tf
+    fd, ep3 = _tf.mkstemp(); os.close(fd)
+    with open(ep3, "w", encoding="utf-8") as f: json.dump({"pull_request": {"number": 7, "user": {"login": "devin"}}}, f)
+    ev3 = dict(baseenv); ev3["GITHUB_EVENT_PATH"] = ep3
+    try:
+        ok27 = errors(op, head, env=ev3, fetch=lambda r, n: goodrows, expected_report_sha256=None)[0][0] == "rapor_hash_bekleniyor"
+        ok28 = errors(op, head, env=ev3, fetch=lambda r, n: [review(body="RAPOR: " + "0" * 16)], expected_report_sha256=rexphash)[0][0] == "rapor_hash_yanlis"
+    finally: os.unlink(ep3)
+    t("B27 beklenen rapor hash semasi yoksa FAIL", ok27)
+    t("B28 son approval'in govdesi yanlis hash ise eski dogru satir kurtarmaz -> FAIL", ok28)
+    t("B29 RAPOR satiri sonda boslukla tam-esit degil -> FAIL", kod([review(body="RAPOR: " + rexphash[:16] + " ")]) == "rapor_hash_yok")
+    t("B30 GitHub CRLF govdesinde ayni mantiksatir PASS", run([review(body="not\r\nRAPOR: " + rexphash[:16] + "\r\n")]) == [])
+    print("SELFTEST %s (%d/30)" % ("PASS" if ok == 30 else "FAIL", ok))
+    return 0 if ok == 30 else 1
 
 if __name__ == "__main__":
     sys.exit(_selftest() if "--self-test" in sys.argv else 2)

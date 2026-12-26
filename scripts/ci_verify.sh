@@ -40,6 +40,8 @@ sub "review_runner --self-test" "$PY" scripts/review_runner.py --self-test
 sub "review_closing --self-test" "$PY" scripts/review_closing.py --self-test
 sub "review_bootstrap --self-test" "$PY" scripts/review_bootstrap.py --self-test
 sub "review_harness --self-test" "$PY" scripts/review_harness.py --self-test
+sub "authoritative_gate --self-test" "$PY" scripts/authoritative_gate.py --self-test
+sub "github_app_check --self-test" "$PY" scripts/github_app_check.py --self-test
 sub "ofis_guncelle --self-test" "$PY" scripts/ofis_guncelle.py --self-test
 sub "ofis_servis --self-test" "$PY" scripts/ofis_servis.py --self-test
 # D-152: premium elevation v3 veri denetimi (decoy 0/N, reps >= min_reps, provenance, surum); model cagrisi YOK.

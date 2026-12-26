@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""D-281 authoritative gate: GitHub App JWT/installation token ve agentos-gate check-run yazimi (stdlib+openssl; ag taklit edilebilir)."""
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+APP_RE = re.compile(r"^[0-9]+$")
+CHECK_NAME = "agentos-gate"
+API_VERSION = "2022-11-28"
+
+
+def b64url(data):
+    return data.decode("utf-8") if isinstance(data, str) else __import__("base64").urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def jwt_rs256(app_id, key_pem, now=None, runner=subprocess.run):
+    """RS256 JWT uretir. Ozel anahtar argv veya kalici dosyaya yazilmaz; openssl /dev/stdin'den okur."""
+    if not APP_RE.fullmatch(str(app_id or "")): raise ValueError("app_id gecersiz")
+    if not isinstance(key_pem, (str, bytes)) or b"PRIVATE KEY" not in (key_pem.encode() if isinstance(key_pem, str) else key_pem):
+        raise ValueError("private key eksik/gecersiz")
+    key = key_pem.encode() if isinstance(key_pem, str) else key_pem
+    now = int(time.time() if now is None else now)
+    enc = lambda obj: b64url(json.dumps(obj, separators=(",", ":")).encode())
+    head = enc({"alg": "RS256", "typ": "JWT"})
+    body = enc({"iat": now - 60, "exp": now + 600, "iss": str(app_id)})
+    signing = (head + "." + body).encode()
+    with tempfile.NamedTemporaryFile(prefix="agentos-jwt-data-", delete=True) as df:
+        df.write(signing); df.flush()
+        p = runner(["openssl", "dgst", "-sha256", "-sign", "/dev/stdin", df.name], input=key, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+    if getattr(p, "returncode", 1) != 0 or not getattr(p, "stdout", b""): raise ValueError("openssl RS256 imza uretmedi")
+    return head + "." + body + "." + b64url(p.stdout)
+
+
+class Api:
+    """Kucuk REST istemcisi; testlerde fake ile degistirilir."""
+    def __init__(self, token, host="https://api.github.com"):
+        self.token, self.host = token, host.rstrip("/")
+
+    def request(self, method, path, payload=None, timeout=30):
+        url = path if path.startswith("https://") else self.host + "/" + path.lstrip("/")
+        data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Accept": "application/vnd.github+json", "Authorization": "Bearer " + self.token,
+            "X-GitHub-Api-Version": API_VERSION, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                raw = res.read(1024 * 1024)
+        except urllib.error.HTTPError as e:
+            raise OSError("github api %s %s -> HTTP %d" % (method, path, e.code))
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise OSError("github api %s %s -> %s" % (method, path, type(e).__name__))
+        try: return json.loads(raw.decode("utf-8", "replace") or "{}")
+        except ValueError: raise OSError("github api JSON degil")
+
+
+def installation_token(repo, app_id, key_pem, api_cls=Api, runner=subprocess.run):
+    if not REPO_RE.fullmatch(repo or ""): raise ValueError("repo gecersiz")
+    jwt = jwt_rs256(app_id, key_pem, runner=runner)
+    app_api = api_cls(jwt)
+    app = app_api.request("GET", "/app")
+    got = str((app or {}).get("id") or "")
+    if got != str(app_id): raise ValueError("JWT app id ile yapilandirilan app id farkli")
+    inst = app_api.request("GET", "/repos/%s/installation" % repo)
+    iid = inst.get("id") if isinstance(inst, dict) else None
+    if type(iid) is not int or iid <= 0: raise ValueError("installation id yok")
+    tok = app_api.request("POST", "/app/installations/%d/access_tokens" % iid, {})
+    val = tok.get("token") if isinstance(tok, dict) else None
+    if not isinstance(val, str) or not val: raise ValueError("installation token yok")
+    return val
+
+
+def report_code(result):
+    hx = result.get("report_sha256")
+    return hx[:16] if isinstance(hx, str) and re.fullmatch(r"[0-9a-f]{64}", hx) else ""
+
+
+def check_payload(result, repo, run_url):
+    concl = result.get("conclusion")
+    if concl not in ("success", "failure"): raise ValueError("yalniz success/failure yazilabilir")
+    head = result.get("head_sha")
+    if not SHA_RE.fullmatch(head or ""): raise ValueError("result head_sha gecersiz")
+    code = report_code(result)
+    rp, rn = result.get("report_path") or "", result.get("report_url") or ""
+    lines = ["D-281 authoritative gate olcumu.", "PR: #%s" % result.get("pr_number"), "HEAD: `%s`" % head]
+    if code:
+        lines += ["", "Operator onayina kopyalanacak satir:", "", "`RAPOR: %s`" % code, "", "Rapor: %s" % rn]
+    lines += ["", "Detay: %s" % run_url]
+    return {"name": CHECK_NAME, "head_sha": head, "status": "completed", "conclusion": concl,
+            "details_url": run_url, "external_id": "agentos-gate-pr-%s" % result.get("pr_number"),
+            "output": {"title": "agentos-gate " + concl, "summary": "\n".join(lines)[:65000]}}
+
+
+def write_check(result, token, repo, app_id, run_url="", api_cls=Api):
+    """Ayni head'deki kendi check-run'i gunceller; yoksa yaratir. Head yarisini cagiran yeniden olcer."""
+    payload = check_payload(result, repo, run_url)
+    api = api_cls(token)
+    prno = result.get("pr_number")
+    if type(prno) is not int or prno <= 0: raise ValueError("pr_number gecersiz")
+    pr = api.request("GET", "/repos/%s/pulls/%d" % (repo, prno))
+    cur = ((pr.get("head") or {}).get("sha")) if isinstance(pr, dict) else None
+    if pr.get("state") != "open" or cur != payload["head_sha"]:
+        return {"written": False, "reason": "head_degisti_veya_pr_kapali"}
+    qrepo = urllib.parse.quote(repo, safe="/")
+    rows = api.request("GET", "/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100" % (qrepo, payload["head_sha"], CHECK_NAME))
+    runs = rows.get("check_runs") if isinstance(rows, dict) else None
+    if not isinstance(runs, list) or rows.get("total_count", len(runs)) != len(runs): raise ValueError("check-run listesi eksik")
+    mine = [x for x in runs if isinstance(x, dict) and str((x.get("app") or {}).get("id") or "") == str(app_id) and x.get("name") == CHECK_NAME]
+    if mine:
+        ids = sorted((int(x.get("id") or 0) for x in mine), reverse=True)
+        out = {}
+        for cid in ids:
+            out = api.request("PATCH", "/repos/%s/check-runs/%d" % (repo, cid), payload)
+        return {"written": True, "action": "updated", "id": out.get("id"), "updated": len(ids), "conclusion": payload["conclusion"]}
+    out = api.request("POST", "/repos/%s/check-runs" % repo, payload)
+    return {"written": True, "action": "created", "id": out.get("id"), "conclusion": payload["conclusion"]}
+
+
+def load_result(path):
+    try: data = json.loads(open(path, encoding="utf-8").read())
+    except (OSError, ValueError): raise ValueError("gate result okunamadi")
+    if not isinstance(data, dict) or data.get("version") != 1: raise ValueError("gate result schema degil")
+    if not REPO_RE.fullmatch(data.get("repo") or ""): raise ValueError("gate result repo gecersiz")
+    return data
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--result", default="")
+    ap.add_argument("--self-test", action="store_true")
+    a = ap.parse_args(argv)
+    if a.self_test: return self_test()
+    try:
+        if not a.result: raise ValueError("--result eksik")
+        result = load_result(a.result)
+        repo, app_id = result["repo"], os.environ.get("AGENTOS_GATE_APP_ID", "")
+        key = os.environ.get("AGENTOS_GATE_PRIVATE_KEY", "")
+        if not app_id or not key: raise ValueError("AGENTOS_GATE_APP_ID/AGENTOS_GATE_PRIVATE_KEY eksik")
+        token = installation_token(repo, app_id, key)
+        run_url = "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), repo, os.environ.get("GITHUB_RUN_ID", ""))
+        out = write_check(result, token, repo, app_id, run_url=run_url)
+        print(json.dumps(out, sort_keys=True))
+        return 0 if out.get("written") else 2
+    except (ValueError, OSError) as e:
+        print("APP_CHECK_FAIL " + str(e)[:200])
+        return 1
+
+
+def self_test():
+    ok = 0
+    def t(name, cond):
+        nonlocal ok; ok += bool(cond); print(("[OK]   " if cond else "[FAIL] ") + name)
+    head, sha = "a" * 40, "b" * 40
+    result = {"version": 1, "repo": "o/r", "pr_number": 7, "head_sha": head, "conclusion": "success", "report_sha256": "c" * 64,
+              "report_path": "superagent/03_briefs/D-281_INDEPENDENT_REVIEW.md", "report_url": "https://x/report"}
+    t("A01 check payload yalniz success/failure ve rapor kodu icerir", check_payload(result, "o/r", "u")["output"]["summary"].find("`RAPOR: cccccccccccccccc`") >= 0)
+    for bad in ("neutral", "skipped"):
+        try: check_payload(dict(result, conclusion=bad), "o/r", "u"); badok = False
+        except ValueError: badok = True
+        t("A02 %s conclusion reddedilir" % bad, badok)
+    key = subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"], stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    seen = []
+    def runrec(cmd, **kw):
+        seen.append((cmd, kw.get("input", b"")))
+        return subprocess.run(cmd, **kw)
+    jwt = jwt_rs256("123", key, now=1700000000, runner=runrec)
+    t("A03 JWT uc parca ve openssl anahtari argv yerine stdin'den okur", len(jwt.split(".")) == 3 and seen and seen[0][0][4] == "/dev/stdin" and key not in b" ".join(x.encode() for x in seen[0][0]))
+    class FakeApi:
+        posts = []
+        def __init__(self, token): self.token = token
+        def request(self, method, path, payload=None):
+            FakeApi.posts.append((method, path, payload))
+            if path == "/app": return {"id": 123}
+            if path == "/repos/o/r/installation": return {"id": 55}
+            if "access_tokens" in path: return {"token": "tok"}
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": head}}
+            if "check-runs?check_name=" in path: return {"total_count": 1, "check_runs": [{"id": 88, "name": CHECK_NAME, "app": {"id": 123}}]}
+            return {"id": 88}
+    tok = installation_token("o/r", "123", key, api_cls=FakeApi)
+    out = write_check(result, tok, "o/r", "123", api_cls=FakeApi)
+    methods = [x[0] for x in FakeApi.posts]
+    t("A04 mevcut app-owned check update edilir, duplicate create yok", out.get("action") == "updated" and "PATCH" in methods and "POST" not in methods[-2:])
+    class Closed(FakeApi):
+        def request(self, method, path, payload=None):
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": sha}}
+            return super().request(method, path, payload)
+    out2 = write_check(result, tok, "o/r", "123", api_cls=Closed)
+    t("A05 head degistiyse check yazilmaz", out2.get("written") is False)
+    try: load_result("/yok/gecersiz"); lbad = False
+    except ValueError: lbad = True
+    t("A06 bozuk gate result fail-closed", lbad)
+    class WrongApp(FakeApi):
+        def request(self, method, path, payload=None):
+            if path == "/app": return {"id": 999}
+            return super().request(method, path, payload)
+    try: installation_token("o/r", "123", key, api_cls=WrongApp); wa = False
+    except ValueError: wa = True
+    t("A07 JWT'nin cozdugu app id yapilandirilandan farkli -> FAIL", wa)
+    class NoTok(FakeApi):
+        def request(self, method, path, payload=None):
+            if "access_tokens" in path: return {}
+            return super().request(method, path, payload)
+    try: installation_token("o/r", "123", key, api_cls=NoTok); nt = False
+    except ValueError: nt = True
+    t("A08 installation token yok -> FAIL", nt)
+    class BadList(FakeApi):
+        def request(self, method, path, payload=None):
+            if "check-runs?check_name=" in path: return {"total_count": 2, "check_runs": [{"id": 88, "name": CHECK_NAME, "app": {"id": 123}}]}
+            return super().request(method, path, payload)
+    try: write_check(result, tok, "o/r", "123", api_cls=BadList); bl = False
+    except ValueError: bl = True
+    t("A09 check-run listesi sayfali/eksik -> FAIL", bl)
+    class Create(FakeApi):
+        def request(self, method, path, payload=None):
+            if "check-runs?check_name=" in path: return {"total_count": 0, "check_runs": []}
+            return super().request(method, path, payload)
+    out3 = write_check(result, tok, "o/r", "123", api_cls=Create)
+    t("A10 kendi check'i yoksa create edilir", out3.get("action") == "created")
+    rfile = os.path.abspath("_gate_result_selftest.json")
+    open(rfile, "w", encoding="utf-8").write(json.dumps(result))
+    env = dict(os.environ); env.pop("AGENTOS_GATE_APP_ID", None); env.pop("AGENTOS_GATE_PRIVATE_KEY", None)
+    cp = subprocess.run([sys.executable, os.path.abspath(sys.argv[0]), "--result", rfile], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=20)
+    try: os.unlink(rfile)
+    except OSError: pass
+    t("A11 App ID/private key eksikse success yazilmadan rc!=0", cp.returncode != 0 and b"AGENTOS_GATE_APP_ID/AGENTOS_GATE_PRIVATE_KEY eksik" in cp.stdout and b"written" not in cp.stdout)
+    class Down(FakeApi):
+        def request(self, method, path, payload=None): raise OSError("timeout/429")
+    try: write_check(result, tok, "o/r", "123", api_cls=Down); down = False
+    except OSError: down = True
+    t("A12 API/timeout/429 hatasinda success yazilmaz", down)
+    class Cap(FakeApi):
+        def __init__(self, token): super().__init__(token); self.paths = []
+        def request(self, method, path, payload=None):
+            self.paths.append(path)
+            return super().request(method, path, payload)
+    cap_instance = []
+    def cap_cls(token):
+        x = Cap(token); cap_instance.append(x); return x
+    write_check(result, tok, "o/r", "123", api_cls=cap_cls)
+    t("A13 mevcut check aramasi filter=all ile tum eski run'lari gorur", any("filter=all" in x for x in cap_instance[0].paths))
+    patches = []
+    class Multi(FakeApi):
+        def request(self, method, path, payload=None):
+            if "check-runs?check_name=" in path: return {"total_count": 2, "check_runs": [{"id": 88, "name": CHECK_NAME, "app": {"id": 123}}, {"id": 89, "name": CHECK_NAME, "app": {"id": 123}}]}
+            if method == "PATCH": patches.append(path)
+            return super().request(method, path, payload)
+    out4 = write_check(result, tok, "o/r", "123", api_cls=Multi)
+    t("A14 duplicate app-owned run varsa hepsi ayni sonuca guncellenir", out4.get("updated") == 2 and len(patches) == 2)
+    print("SELFTEST %s (%d/%d)" % ("PASS" if ok == 15 else "FAIL", ok, 15))
+    return 0 if ok == 15 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

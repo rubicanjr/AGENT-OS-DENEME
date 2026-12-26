@@ -300,7 +300,7 @@ def check_record(r, root, base, head, num, line, run_check, base_branch="", bran
     r.chk("run'in `gate` job'u success (karar kapisi o kosuda gecti)",
           any(isinstance(j, dict) and j.get("name") == "gate" and j.get("conclusion") == "success" for j in (info.get("jobs") or [])))
 
-def actions_review_errors(rv, rep, num, sha, branch, history_out=None):
+def actions_review_errors(rv, rep, num, sha, branch, history_out=None, facts_out=None):
     """reviewer=github-actions icin artifact provenance olcumu; validator master ile birlikte kopyalanir, yoksa fail-closed."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_provenance.py")
     if not os.path.exists(path): return [("validator_yok", "scripts/review_provenance.py")]
@@ -309,19 +309,19 @@ def actions_review_errors(rv, rep, num, sha, branch, history_out=None):
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         repo = os.environ.get("GITHUB_REPOSITORY", "")
         if not repo: return [("repo_yok", "GITHUB_REPOSITORY")]
-        return mod.validate(rv, rep, repo, "D-" + num, sha, branch, history_out=history_out)
+        return mod.validate(rv, rep, repo, "D-" + num, sha, branch, history_out=history_out, facts_out=facts_out)
     except Exception as e:
         return [("validator_hatasi", type(e).__name__)]
 
-def operator_bootstrap_errors(reg, head_sha):
-    """harness_diff tek hatasiysa operatorun GitHub PR approval'ini olcer; helper master ile kopyalanir."""
+def operator_bootstrap_errors(reg, head_sha, expected_report_sha256=None):
+    """harness_diff tek hatasiysa ya da zorunluysa operatorun GitHub PR approval'ini olcer; helper master ile kopyalanir."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "review_bootstrap.py")
     if not os.path.exists(path): return [("bootstrap_validator_yok", "scripts/review_bootstrap.py")]
     try:
         spec = importlib.util.spec_from_file_location("review_bootstrap_trusted", path)
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         ent = reg.get("github-actions") if isinstance(reg, dict) else None
-        return mod.errors((ent or {}).get("bootstrap_operator"), head_sha)
+        return mod.errors((ent or {}).get("bootstrap_operator"), head_sha, expected_report_sha256=expected_report_sha256)
     except Exception as e: return [("bootstrap_validator_hatasi", type(e).__name__)]
 
 def check_review(r, root, base, head, num, critical=True, branch="", review_check=None):
@@ -410,11 +410,19 @@ def check_review(r, root, base, head, num, critical=True, branch="", review_chec
           % ("?" if extra is None else len(extra)), extra == [])
     if who == "github-actions":
         hist = []
-        perrs = review_check(rv, rep, num, sha, branch) if callable(review_check) else actions_review_errors(rv, rep, num, sha, branch, history_out=hist)
+        artifact_facts = {}
+        if callable(review_check):
+            perrs = review_check(rv, rep, num, sha, branch)
+            expected_rh = hashlib.sha256(rep).hexdigest() if isinstance(rep, bytes) else None
+        else:
+            perrs = actions_review_errors(rv, rep, num, sha, branch, history_out=hist, facts_out=artifact_facts)
+            expected_rh = artifact_facts.get("artifact_report_sha256")
         for note in hist[:10]: r.say("  onceki review hükmü: " + note)
         zorunlu_onay = zorunlu and isinstance(reg.get("github-actions"), dict) and reg["github-actions"].get("operator_onay_zorunlu") is True
         harness_only = [k for k, _ in perrs] == ["harness_diff"]
-        berrs = operator_bootstrap_errors(reg, head) if harness_only or zorunlu_onay else []
+        need_boot = harness_only or zorunlu_onay
+        if need_boot and expected_rh: r.say("BOOTSTRAP_RAPOR_SHA256=" + expected_rh)
+        berrs = operator_bootstrap_errors(reg, head, expected_rh) if need_boot else []
         for kod, detay in berrs[:4]: r.say("  bootstrap hatasi %s: %s" % (kod, detay))
         r.say("  operator bootstrap onayi: " + ("OK" if not berrs else "FAIL"))
         if not berrs and harness_only: perrs = []
@@ -1002,18 +1010,23 @@ def self_test():
             q.commit({rv: json.dumps(recx)}); return q
         qtmp = actions_pr("d-200-ap-boot-no")
         oldboot = globals()["operator_bootstrap_errors"]
+        bootseen = []
         try:
-            globals()["operator_bootstrap_errors"] = lambda reg, head: [("operator_onay_yok", "x")]
+            globals()["operator_bootstrap_errors"] = lambda reg, head, expected=None: [("operator_onay_yok", "x")]
             t("AP10 gercek validate harness_diff + operator onayi yok -> FAIL", failed(qtmp.run("d-200-ap-boot-no", review_check=realh), "github-actions review provenance"))
             qtmp2 = actions_pr("d-200-ap-boot-ok")
-            globals()["operator_bootstrap_errors"] = lambda reg, head: []
+            globals()["operator_bootstrap_errors"] = lambda reg, head, expected=None: bootseen.append(expected) or []
             t("AP11 gercek validate + gercek runner ci_verify siniflandirmasi, gecerli onay -> PASS", qtmp2.run("d-200-ap-boot-ok", review_check=realh).fail == 0)
             qtmp5 = actions_pr("d-200-ap-normal-onay", extra={})
             t("AP15 normal korunan yol gercek Actions artifact + gecerli operator onayi -> PASS", qtmp5.run("d-200-ap-normal-onay", review_check=realh).fail == 0)
+            rdata = json.loads(open(os.path.join(qtmp5.root, *rv.split("/")), encoding="utf-8").read())
+            t("AP17 bootstrap beklenen RAPOR kodunu artifact rapor hash zincirinden alir", bool(bootseen) and bootseen[-1] == rdata.get("report_sha256"))
+            qhigh = regvar("d-200-ap-high-onay", REGA, yuksek=1, mut={"reviewer": "github-actions", "session_url": None})
+            t("AP16 YUKSEK>0 gecerli operator onayiyla bile acilmaz -> FAIL", failed(qhigh.run("d-200-ap-high-onay", review_check=provok), "YUKSEK bulgu"))
             qtmp3 = regvar("d-200-ap-boot-extra", REGA, mut={"reviewer": "github-actions", "session_url": None})
             t("AP12 harness_diff + ek provenance hatasi operator onayiyla acilamaz -> FAIL", failed(qtmp3.run("d-200-ap-boot-extra", review_check=lambda *a: [("harness_diff", "x"), ("artifact_run", "x")]), "github-actions review provenance"))
             qtmp4 = regvar("d-200-ap-registry", REGA, mut={"reviewer": "github-actions", "session_url": None}); qtmp4.commit({REGISTRY: jreg(REG0)})
-            globals()["operator_bootstrap_errors"] = lambda reg, head: [("operator_onay_yok", "x")]
+            globals()["operator_bootstrap_errors"] = lambda reg, head, expected=None: [("operator_onay_yok", "x")]
             t("AP13 registry zorunlulugunu gevseten PR + temiz AI kaydi, onay yok -> FAIL", failed(qtmp4.run("d-200-ap-registry", review_check=hb), "github-actions review provenance"))
         finally: globals()["operator_bootstrap_errors"] = oldboot
         pent = {x.get("kimlik"): x for x in json.loads(open(os.path.join(ROOT, REGISTRY), encoding="utf-8-sig").read()).get("reviewers", []) if isinstance(x, dict)}

@@ -1,6 +1,6 @@
 # D-281 birleşik tasarım gerekçesi (eski taslak belgesi)
 
-Durum: operatör kararı 2026-12-26 ile kesinleşti; D-281 + D-282 taslağı tek D-281 PR'ı oldu. Bu dosya aktif taslak değil, karar gerekçesinin tarihsel tasarım özetidir; bağlayıcı kapsam `D-281_BRIEF.md` dosyasındadır. Bu dosya review kaydı değildir ve `D-281-review.json`/`D-282-review.json` üretmez.
+Durum: operatör kararı 2026-12-26 ile kesinleşti; D-281 + D-282 taslağı tek D-281 PR'ı oldu. Bu dosya aktif taslak değil, karar gerekçesinin tarihsel tasarım özetidir; bağlayıcı kapsam `D-281_BRIEF.md` dosyasındadır. D-283 authoritative gate bu belgeden sonra D-281 kapsamına katildi; eski ölçüm satırları o anki taslağa aittir. Bu dosya review kaydı değildir ve `D-281-review.json`/`D-282-review.json` üretmez.
 
 ## Tasarım
 1. D-281'in güvenilir master `review` workflow'undan gelen artifact/attestation/digest/head_sha zinciri korunur.

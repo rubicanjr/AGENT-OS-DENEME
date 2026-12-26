@@ -6,7 +6,11 @@ EXACT = {
     "scripts/ci_verify.sh": "CI test ornegi",
     "scripts/ci_verify.ps1": "CI test ornegi",
     "scripts/ci_gate.py": "karar kapisi",
+    "scripts/authoritative_gate.py": "authoritative gate olcumu",
+    "scripts/github_app_check.py": "authoritative check yazimi",
     "scripts/ci_protected_paths.txt": "korunan yol tanimi",
+    ".github/codeowners": "zorunlu kod sahibi onayi tanimi",
+    "tools/role_gate.py": "rol kapisi",
     "superagent/00_charter/reviewer_registry.json": "reviewer enforcement ve bootstrap_operator tanimi",
     "superagent/00_charter/role_separation.md": "rol/merge yetki belgesi",
     "superagent/00_charter/review.md": "reviewer inceleme sozlesmesi",
@@ -43,10 +47,10 @@ def harness_paths(files):
 
 
 def self_test():
-    cases = [(".github/workflows/verify.yml", True), ("scripts/ci_verify.sh", True), ("scripts/ci_gate.py", True),
-             ("scripts/review_runner.py", True), ("scripts/review_bootstrap.py", True), ("scripts/ci_protected_paths.txt", True),
+    cases = [(".github/workflows/verify.yml", True), (".github/workflows/authoritative-gate.yml", True), ("scripts/ci_verify.sh", True), ("scripts/ci_gate.py", True),
+             ("scripts/review_runner.py", True), ("scripts/review_bootstrap.py", True), ("scripts/authoritative_gate.py", True), ("scripts/github_app_check.py", True), ("scripts/ci_protected_paths.txt", True),
              ("superagent/00_charter/REVIEWER_REGISTRY.json", True), ("superagent/00_charter/ROLE_SEPARATION.md", True), ("superagent/00_charter/REVIEW.md", True),
-             ("AGENTS.md", True), ("tools/test.py", False), ("superagent/03_briefs/D-999_BRIEF.md", False),
+             ("AGENTS.md", True), (".github/CODEOWNERS", True), ("tools/role_gate.py", True), ("tools/test.py", False), ("superagent/03_briefs/D-999_BRIEF.md", False),
              ("scripts/ci_regression.txt", False)]
     bad = [(p, want) for p, want in cases if is_harness_path(p) != want]
     ok = not bad and norm("Scripts\\CI_GATE.PY") == "scripts/ci_gate.py"

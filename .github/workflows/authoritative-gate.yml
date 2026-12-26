@@ -1,0 +1,53 @@
+# D-281 authoritative gate: sonucu PR'in yazamayacagi ozel GitHub App uretir.
+# Master/default-branch tanimindan kosar; PR kodu checkout edilmez ve calistirilmaz.
+name: authoritative-gate
+on:
+  workflow_run:
+    workflows: [verify, review]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR numarasi
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: agentos-gate-global
+  cancel-in-progress: false  # global tek kuyruk: eski kosunun success yazisi yeni failure ile yarismaz; pending iptal olursa operator workflow_dispatch ile yeniden kosar
+jobs:
+  gate:
+    name: agentos-gate-olcum
+    environment: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: master
+          persist-credentials: false
+          fetch-depth: 0
+      - name: master kapisini PR nesneleri uzerinde olc (PR kodu kosmaz)
+        id: olcum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python3 scripts/authoritative_gate.py --root "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/agentos-gate-result.json"
+          rc=$?
+          echo "olcum_rc=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: agentos-gate check-run yaz (App anahtari yalniz bu adimda)
+        if: always()
+        env:
+          AGENTOS_GATE_APP_ID: ${{ vars.AGENTOS_GATE_APP_ID }}
+          AGENTOS_GATE_PRIVATE_KEY: ${{ secrets.AGENTOS_GATE_PRIVATE_KEY }}
+        run: |
+          set -eu
+          test -s "$RUNNER_TEMP/agentos-gate-result.json"
+          python3 scripts/github_app_check.py --result "$RUNNER_TEMP/agentos-gate-result.json"

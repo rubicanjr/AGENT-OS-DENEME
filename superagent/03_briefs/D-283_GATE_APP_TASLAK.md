@@ -1,6 +1,6 @@
 # D-283 TASLAK — App-pinned authoritative gate check
 
-Bu dosya taslaktir; uygulama karari alinmadi, bu dalda workflow/app kurulumu yapilmadi.
+Bu dosya tarihsel tasarim kanitidir. Koordinator karariyla (2026-12-26 13:08) D-283 mimarisi D-281 tek PR kapsamina katildi; `.github/workflows/authoritative-gate.yml`, `scripts/authoritative_gate.py` ve `scripts/github_app_check.py` bu PR icinde uygulanmistir. Gercek GitHub App/environment/branch-protection kurulumu operator isidir ve tamamlanmadan gate_job_spoof KAPANDI yazilmaz.
 
 ## Hedef
 
@@ -58,4 +58,4 @@ Bu dosya taslaktir; uygulama karari alinmadi, bu dalda workflow/app kurulumu yap
 
 ## Karar
 
-0 USD/public repo icin mimari belge-duzeyinde mumkun gorunuyor; gercek kisisel repo davranisi, fork head check yazimi ve branch protection app-id secimi UNVERIFIED. Uygulama ayri tam brief + allowlist + FULL_SECURE ister.
+0 USD/public repo icin mimari belge-duzeyinde mumkun gorunuyor ve D-281 icinde kodlandi; ancak gercek kisisel repo davranisi, workflow_dispatch ile uretilen App check-run zorunlu kontrolu karsilama davranisi, concurrency kuyrugu ve branch protection app-id secimi UNVERIFIED. Kurulum/negatif kabul testleri bitmeden bu taslak KAPANDI sayilmaz.
