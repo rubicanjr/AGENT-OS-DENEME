@@ -24,7 +24,8 @@ Bu belge operator icindir. Degerleri sohbete, loga, rapora ya da repoya yazma. B
 1. Bir test PR'inda ayni adli sahte yesil `agentos-gate` uretmeye calis: zorunlu check'i karsilamamali.
 2. Eski head SHA icin success varken yeni push at: yeni head eski success ile acilmamali.
 3. PR dalindaki workflow'dan `gate`/`review` environment secret'ina erismeyi dene: erisim reddedilmeli ve deger loglanmamali.
-4. Onay govdesinde `RAPOR: <job summary'deki ilk16>` yoksa/yanlis ise gate RED kalmali.
+4. Onay govdesinde `RAPOR: <job summary'deki ilk16>` yoksa/yanlis ise gate RED kalmali. Dogrulanmis artifact yoksa job summary onay kodu gostermemelidir.
+5. Master disi tabanli test PR icin `workflow_dispatch` success yazmamali; summary tabani master yapip yeniden dispatch soylemelidir.
 
 ## Son koruma degisikligi
 1. Ancak negatif denemeler bekleneni verdiyse branch protection zorunlu check'ini `agentos-gate` + bu GitHub App ID'sine cevir.

@@ -22,7 +22,7 @@ def jwt_rs256(app_id, key_pem, now=None, runner=subprocess.run):
     now = int(time.time() if now is None else now)
     enc = lambda obj: b64url(json.dumps(obj, separators=(",", ":")).encode())
     head = enc({"alg": "RS256", "typ": "JWT"})
-    body = enc({"iat": now - 60, "exp": now + 600, "iss": str(app_id)})
+    body = enc({"iat": now - 60, "exp": now + 540, "iss": str(app_id)})
     signing = (head + "." + body).encode()
     with tempfile.NamedTemporaryFile(prefix="agentos-jwt-data-", delete=True) as df:
         df.write(signing); df.flush()
@@ -98,8 +98,11 @@ def write_check(result, token, repo, app_id, run_url="", api_cls=Api):
     if type(prno) is not int or prno <= 0: raise ValueError("pr_number gecersiz")
     pr = api.request("GET", "/repos/%s/pulls/%d" % (repo, prno))
     cur = ((pr.get("head") or {}).get("sha")) if isinstance(pr, dict) else None
+    bref = ((pr.get("base") or {}).get("ref")) if isinstance(pr, dict) else None
     if pr.get("state") != "open" or cur != payload["head_sha"]:
         return {"written": False, "reason": "head_degisti_veya_pr_kapali"}
+    if bref != "master":
+        return {"written": False, "reason": "base_ref_master_degil"}
     qrepo = urllib.parse.quote(repo, safe="/")
     rows = api.request("GET", "/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100" % (qrepo, payload["head_sha"], CHECK_NAME))
     runs = rows.get("check_runs") if isinstance(rows, dict) else None
@@ -146,9 +149,9 @@ def main(argv=None):
 
 
 def self_test():
-    ok = 0
+    ok, total = 0, 0
     def t(name, cond):
-        nonlocal ok; ok += bool(cond); print(("[OK]   " if cond else "[FAIL] ") + name)
+        nonlocal ok, total; total += 1; ok += bool(cond); print(("[OK]   " if cond else "[FAIL] ") + name)
     head, sha = "a" * 40, "b" * 40
     result = {"version": 1, "repo": "o/r", "pr_number": 7, "head_sha": head, "conclusion": "success", "report_sha256": "c" * 64,
               "report_path": "superagent/03_briefs/D-281_INDEPENDENT_REVIEW.md", "report_url": "https://x/report"}
@@ -172,7 +175,7 @@ def self_test():
             if path == "/app": return {"id": 123}
             if path == "/repos/o/r/installation": return {"id": 55}
             if "access_tokens" in path: return {"token": "tok"}
-            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": head}}
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": head}, "base": {"ref": "master"}}
             if "check-runs?check_name=" in path: return {"total_count": 1, "check_runs": [{"id": 88, "name": CHECK_NAME, "app": {"id": 123}}]}
             return {"id": 88}
     tok = installation_token("o/r", "123", key, api_cls=FakeApi)
@@ -181,7 +184,7 @@ def self_test():
     t("A04 mevcut app-owned check update edilir, duplicate create yok", out.get("action") == "updated" and "PATCH" in methods and "POST" not in methods[-2:])
     class Closed(FakeApi):
         def request(self, method, path, payload=None):
-            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": sha}}
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": sha}, "base": {"ref": "master"}}
             return super().request(method, path, payload)
     out2 = write_check(result, tok, "o/r", "123", api_cls=Closed)
     t("A05 head degistiyse check yazilmaz", out2.get("written") is False)
@@ -245,8 +248,19 @@ def self_test():
             return super().request(method, path, payload)
     out4 = write_check(result, tok, "o/r", "123", api_cls=Multi)
     t("A14 duplicate app-owned run varsa hepsi ayni sonuca guncellenir", out4.get("updated") == 2 and len(patches) == 2)
-    print("SELFTEST %s (%d/%d)" % ("PASS" if ok == 15 else "FAIL", ok, 15))
-    return 0 if ok == 15 else 1
+    class NonMaster(FakeApi):
+        def request(self, method, path, payload=None):
+            if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": head}, "base": {"ref": "taban"}}
+            return super().request(method, path, payload)
+    before = len(FakeApi.posts)
+    out5 = write_check(result, tok, "o/r", "123", api_cls=NonMaster)
+    t("A15 son API okumasında base master degilse check yazilmaz", out5.get("written") is False and out5.get("reason") == "base_ref_master_degil" and len(FakeApi.posts) == before)
+    import base64
+    jwtv = jwt_rs256("123", key, now=2000000000)
+    payload = json.loads(base64.urlsafe_b64decode(jwtv.split(".")[1] + "==").decode())
+    t("A16 JWT exp saat kaymasi payiyla now+540", payload.get("exp") == 2000000540)
+    print("SELFTEST %s (%d/%d)" % ("PASS" if ok == total else "FAIL", ok, total))
+    return 0 if ok == total else 1
 
 
 if __name__ == "__main__":
