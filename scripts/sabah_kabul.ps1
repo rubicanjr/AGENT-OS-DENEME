@@ -33,11 +33,12 @@ function Yaz([string]$durum, [string]$ad, [string]$not) {
     $c = @(& python -B $t --self-test 2>&1 | ForEach-Object { [string]$_ })
     $kod = $LASTEXITCODE
     $ok = @($c | Where-Object { $_ -like '`[OK`]*' }).Count
-    if ($kod -eq 0 -and $ok -gt 0) { Yaz 'PASS' ('K2 ' + $t) ('OK=' + $ok) } else { Yaz 'FAIL' ('K2 ' + $t) ('exit=' + $kod + ' OK=' + $ok) }
+    if ($kod -eq 0 -and $ok -gt 0) { Yaz 'PASS' ('K2 ' + $t) ('OK=' + $ok) } else { Yaz 'FAIL' ('K2 ' + $t) ('exit=' + $kod + ' OK=' + $ok)
+      $c | Where-Object { $_ -like '`[FAIL`]*' -or $_ -like '*Error*' } | Select-Object -First 8 | ForEach-Object { Yaz 'BILGI' '  neden' $_ } }
   }
 
   if (Select-String -LiteralPath 'scripts\ofis_guncelle.py' -Pattern 'def konsol_onay' -Quiet) {
-    $py = "import sys; sys.path.insert(0,'scripts'); import ofis_guncelle as o; sys.exit(7 if o.konsol_onay(float(sys.argv[1])) else 3)"
+    $py = "import sys; sys.path.insert(0,'scripts'); import ofis_guncelle as o; sys.exit(9 if not (sys.stdin.isatty() and sys.stdout.isatty()) else 7 if o.konsol_onay(float(sys.argv[1])) else 3)"
     Write-Host ''
     Write-Host 'GUNCELLEME SORUSU DENEMESI: hicbir sey kurulmaz. Uc kez sorulacak.'
     foreach ($d in @(@('E yazip Enter', 60, 7), @('yalniz Enter', 60, 3), @('HICBIR TUSA BASMAYIN (10 sn)', 10, 3))) {
@@ -45,6 +46,8 @@ function Yaz([string]$durum, [string]$ad, [string]$not) {
       $bas = Get-Date
       & python -B -c $py $d[1]
       $kod = $LASTEXITCODE; $sn = [int]((Get-Date) - $bas).TotalSeconds
+      if ($kod -eq 9) { Yaz 'NOT VERIFIED' ('K3 ' + $d[0]) 'gercek konsol yok'; continue }
+      if ($d[1] -eq 10 -and $sn -lt 9) { Yaz 'FAIL' ('K3 ' + $d[0]) ('sure dolmadan dondu: ' + $sn + ' sn'); continue }
       if ($kod -eq $d[2]) { Yaz 'PASS' ('K3 ' + $d[0]) ($sn.ToString() + ' sn') } else { Yaz 'FAIL' ('K3 ' + $d[0]) ('exit=' + $kod + ' beklenen=' + $d[2]) }
     }
   } else { Yaz 'NOT VERIFIED' 'K3 guncelleme sorusu' 'D-284 bu surumde yok' }

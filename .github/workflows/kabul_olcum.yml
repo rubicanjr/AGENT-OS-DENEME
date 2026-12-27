@@ -31,4 +31,5 @@ jobs:
           Pop-Location
           '=== DOSYA'; Get-Content (Join-Path $env:LOCALAPPDATA 'agent_os\kabul\kabul_*.txt')
           '=== AGAC'; git status --porcelain
+          if (Select-String -Path (Join-Path $env:LOCALAPPDATA 'agent_os\kabul\kabul_*.txt') -Pattern '^\[FAIL\]' -Quiet) { exit 1 }
           exit 0
