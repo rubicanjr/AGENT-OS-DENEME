@@ -371,6 +371,7 @@ function showPilot(card, target) {
     "Değişen dosya  " + (fc >= 0 ? String(fc) : "?") + fcUyari,
     "Builder özeti (" + (det && det.summary ? "sha256 doğrulandı" : "henüz yok") + ")",
     det && det.summary ? det.summary : "(sonuç burada görünecek — metin journal'a yazılmaz)",
+    ...(det?.summary && !inceleme ? kanitLines(det.kanit) : []),
     ...(ins ? ["", "İnceleme (ayrı Devin oturumu, bağımsız değil)  " + inspectText(ins)] : []),
     ...(ins?.durum === "bitti" ? [ins.gerekce || "(gerekçe yazılmadı)"] : [])
   ] : [
@@ -411,12 +412,26 @@ async function fetchDetail(card, target) {
       body: JSON.stringify({ task_id: card.task_id, detail: true }), signal: readSignal(40000) });
     if (!mine()) return;
     if (r.code === 200 && r.body?.summary && r.body.detail_nonce) {
-      reviewState = { task: card.task_id, summary: r.body.summary, ci: r.body.ci || null,
+      reviewState = { task: card.task_id, summary: r.body.summary, ci: r.body.ci || null, kanit: r.body.kanit,
         nonce: r.body.detail_nonce, journal_id: target.journal_id, event_seq: target.event_seq,
         event_sha256: target.event_sha256, source_sha: card.source_sha, summary_sha256: r.body.summary_sha256 };
     } else failed();
     refreshPilot();
   } catch { failed(); }
+}
+const KANIT_DURUM = { kanit_yok: "yapılamadı: sonuçta kaynak satırı yok",
+  kaynak_yok: "yapılamadı: kaynak sürüm bu bilgisayarda yok; Ofis'i kapatıp yeniden açın",
+  okunamadi: "yapılamadı: kaynak okunamadı", sinir_asildi: "yapılmadı: 40'tan çok kaynak satırı var" };
+const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edilmedi", dosya_yok: "dosya yok", satir_yok: "satır yok",
+  alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş" };
+function kanitLines(k) {
+  const bad = Array.isArray(k?.hatali) ? k.hatali : [];
+  const ok = k?.durum === "denetlendi" && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen) && k.toplam > 0
+    && k.eslesen >= 0 && k.eslesen + bad.length === k.toplam && bad.every(h => Number.isInteger(h?.sira) && Object.hasOwn(KANIT_NEDEN, h.neden));
+  const text = ok ? k.eslesen + "/" + k.toplam + " alıntı kaynakla aynı"
+    : typeof k?.durum === "string" && Object.hasOwn(KANIT_DURUM, k.durum) ? KANIT_DURUM[k.durum] : "denetlenmedi";
+  return ["", "Kaynak denetimi  " + text, ...(ok ? bad.map(h => "  " + h.sira + ". KANIT satırı: " + KANIT_NEDEN[h.neden]) : []),
+    "Yalnız KANIT satırları denetlenir; alıntının aynı olması sonucun doğru olduğunu göstermez."];
 }
 function inspectText(ins) {
   return { yok: "yapılmadı", istenemez: "bu görev için istenemez", suruyor: "sürüyor…", alinamadi: "sonuç alınamadı",

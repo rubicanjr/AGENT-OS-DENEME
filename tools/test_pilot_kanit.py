@@ -1,0 +1,257 @@
+"""D-285 kaynak denetimi testleri (K1-K24). Cevrimdisi: gecici git deposu, saglayici sahte."""
+import os, shutil, subprocess, sys, tempfile, time, unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import office_pilot as pilot
+import office_pilot_kanit as kanit
+import test_pilot_genel as genel
+
+ROOT = Path(__file__).resolve().parents[1]
+KOD = "def topla(a, b):\n    return a + b  # iki sayi | toplam\n\nSON_SATIR_DEGERI = 42"
+DOGRU = "KANIT: tools/x.py:2 | return a + b  # iki sayi | toplam"
+GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
+       "-c", "protocol.file.allow=always")
+
+
+def g(kok, *args, girdi=None):
+    r = subprocess.run([*GIT, *args], cwd=str(kok), input=girdi, capture_output=True, env=kanit.ortam())
+    if r.returncode:
+        raise RuntimeError(args[0] + r.stderr.decode("utf8", "replace")[-300:])
+    return r.stdout.decode().strip()
+
+
+class KanitTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="_kanit_tmp_", dir=ROOT))
+        cls.addClassCleanup(cls.sil)
+        cls.kok = cls.tmp / "depo"
+        cls.kok.mkdir()
+        g(cls.kok, "init", "-q")
+        dosyalar = {"tools/x.py": KOD, "docs/crlf.md": "birinci uzun satir\r\nikinci uzun satir\r\n", "docs/bosluk ad.md": "bosluklu adin satiri\n",
+                    "docs/büyük.md": "Türkçe karakterli satır\n", "sinir.txt": "x" * (kanit.AZAMI_BAYT - 1) + "\n",
+                    "buyuk.txt": "x" * kanit.AZAMI_BAYT + "\n", "docs/ham.bin": b"\xff\xfe gecersiz utf8 satiri\n"}
+        satirlar = []
+        for yol, metin in dosyalar.items():
+            oid = g(cls.kok, "hash-object", "-w", "--stdin", girdi=metin if isinstance(metin, bytes) else metin.encode("utf8"))
+            satirlar.append("100644 %s\t%s" % (oid, yol))
+        hedef = g(cls.kok, "hash-object", "-w", "--stdin", girdi=b"tools/x.py")
+        satirlar += ["120000 %s\tbag.py" % hedef, "160000 %s\taltmodul" % ("1" * 40)]
+        g(cls.kok, "update-index", "--add", "--index-info", girdi=("\n".join(satirlar) + "\n").encode("utf8"))
+        cls.sha = g(cls.kok, "commit-tree", g(cls.kok, "write-tree"), "-m", "ilk")
+        g(cls.kok, "update-ref", "refs/heads/kaynak", cls.sha)
+
+    @classmethod
+    def sil(cls):
+        def ac(f, yol, _):
+            os.chmod(yol, 0o700); f(yol)
+        shutil.rmtree(str(cls.tmp), onerror=ac)
+
+    def d(self, *satirlar, sha=None, kok=None):
+        return kanit.denetle("\n".join(satirlar), sha or self.sha, kok or self.kok)
+
+    def neden(self, satir):
+        r = self.d(satir)
+        self.assertEqual((r["durum"], r["toplam"]), ("denetlendi", 1))
+        self.assertEqual(r["eslesen"], 1 - len(r["hatali"]))
+        return r["hatali"][0]["neden"] if r["hatali"] else None
+
+    def bos(self, r, durum):
+        self.assertEqual(r, {"durum": durum, "toplam": 0, "eslesen": 0, "hatali": []})
+
+    def test_k1_dogru_alinti(self):
+        self.assertEqual(self.d("Bulgu.", DOGRU), {"durum": "denetlendi", "toplam": 1, "eslesen": 1, "hatali": []})
+        self.assertIsNone(self.neden("KANIT: docs/bosluk ad.md:1 | bosluklu adin satiri"))
+        self.assertIsNone(self.neden("KANIT: docs/büyük.md:1 | Türkçe karakterli satır"))
+        self.assertIsNone(self.neden("KANIT: docs/ham.bin:1 | gecersiz utf8 satiri"))
+
+    def test_k2_farkli_alinti(self):
+        self.assertEqual(self.neden(DOGRU.replace("a + b", "a - b")), "alinti_farkli")
+        self.assertEqual(self.neden(DOGRU.replace("return", "Return")), "alinti_farkli")
+
+    def test_k3_satir_no(self):
+        self.assertEqual(self.neden(DOGRU.replace(":2 |", ":1 |")), "alinti_farkli")
+        for no in ("0", "5", "9999999"):
+            self.assertEqual(self.neden(DOGRU.replace(":2 |", ":%s |" % no)), "satir_yok")
+        self.assertIsNone(self.neden("KANIT: tools/x.py:4 | SON_SATIR_DEGERI = 42"))
+        self.assertEqual(self.neden("KANIT: docs/crlf.md:3 | ikinci uzun satir"), "satir_yok")
+
+    def test_k4_k5_calisma_agaci_okunmaz(self):
+        (self.kok / "tools").mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, str(self.kok / "tools"))
+        (self.kok / "tools/x.py").write_text("baska icerik bu satirda\n" * 5, encoding="utf8")
+        (self.kok / "tools/yeni.py").write_text("yalniz calisma agacinda\n", encoding="utf8")
+        self.assertIsNone(self.neden(DOGRU))
+        self.assertEqual(self.neden("KANIT: tools/x.py:2 | baska icerik bu satirda"), "alinti_farkli")
+        self.assertEqual(self.neden("KANIT: tools/yeni.py:1 | yalniz calisma agacinda"), "dosya_yok")
+
+    def test_k6_yol(self):
+        for yol in ("../x.py", "/etc/passwd", "tools//x.py", "./tools/x.py", "tools/../tools/x.py", "-x", "tools\\x.py", ".git/config",
+                    "a/.GIT/config", "tools/", "tools/x\0.py", "tools/\u202ex.py", " tools/x.py", "tools/\ud800.py"):
+            self.assertEqual(self.neden("KANIT: %s:1 | yeterince uzun alinti" % yol), "yol", repr(yol))
+        for yol in ("bag.py", "altmodul", "tools", "tools/*.py", "TOOLS/x.py", "yok.py"):
+            self.assertEqual(self.neden("KANIT: %s:1 | yeterince uzun alinti" % yol), "dosya_yok", yol)
+        self.assertEqual(self.neden("KANIT: C:\\x.py:1 | yeterince uzun alinti"), "bicim")
+        self.assertEqual(self.neden("KANIT: :(glob)**:1 | yeterince uzun alinti"), "bicim")
+
+    def test_k7_kanit_yok(self):
+        with patch.object(kanit, "git", side_effect=AssertionError):
+            self.bos(self.d("Yalniz metin; KANIT: satir basinda degil"), "kanit_yok")
+            self.bos(kanit.denetle("", self.sha, self.kok), "kanit_yok")
+
+    def test_k8_bicim(self):
+        for satir in ("KANIT:", "KANIT: tools/x.py | return a + b", "KANIT: tools/x.py:2 return a + b", "- " + DOGRU, "  * " + DOGRU,
+                      " " + DOGRU, "KANIT:tools/x.py:2 | return a + b", "KANIT: tools/x.py:-2 | return a + b", "KANIT : tools/x.py:2 | return",
+                      "KANIT: tools/x.py:\u0662 | return a + b  # iki", "KANIT: tools/x.py:2 | " + "x" * 1001):
+            self.assertEqual(self.neden(satir), "bicim", satir[:50])
+
+    def test_k9_k17_satir_siniri(self):
+        coklu = ["KANIT: tools/x.py:%d | return a + b  # iki" % n for n in range(1, 41)]
+        r = self.d(*coklu)
+        self.assertEqual((r["durum"], r["toplam"], r["eslesen"]), ("denetlendi", 40, 1))
+        with patch.object(kanit.subprocess, "run", side_effect=AssertionError):
+            self.bos(self.d(*coklu, "KANIT: bozuk"), "sinir_asildi")
+
+    def test_k10_kaynak_yok(self):
+        self.bos(self.d(DOGRU, sha="a" * 40), "kaynak_yok")
+        self.bos(self.d(DOGRU, sha=g(self.kok, "rev-parse", self.sha + "^{tree}")), "kaynak_yok")
+
+    def test_k11_git_hatasi(self):
+        for hata in (OSError("SENTINEL"), subprocess.TimeoutExpired("git", 1), MemoryError()):
+            with patch.object(kanit.subprocess, "run", side_effect=hata):
+                self.bos(self.d(DOGRU), "okunamadi")
+        self.bos(self.d(DOGRU, kok=self.tmp / "yok"), "okunamadi")
+        bozuk_depo = self.tmp / "bozuk"
+        bozuk_depo.mkdir()
+        (bozuk_depo / ".git").write_text("gitdir: yok\n", encoding="utf8")
+        self.bos(self.d(DOGRU, kok=bozuk_depo), "okunamadi")
+        gercek = kanit.git
+        for komut in ("ls-tree", "--batch"):
+            def bozuk(kok, bitis, *args, **kw):
+                r = gercek(kok, bitis, *args, **kw)
+                r.returncode = r.returncode or int(komut in args)
+                return r
+            with patch.object(kanit, "git", side_effect=bozuk):
+                self.bos(self.d(DOGRU), "okunamadi")
+
+    def test_k12_boyut_okumadan_once(self):
+        cagri = []
+        gercek = kanit.git
+        def izle(kok, bitis, *args, girdi=b""):
+            cagri.append((args, girdi))
+            return gercek(kok, bitis, *args, girdi=girdi)
+        with patch.object(kanit, "git", side_effect=izle):
+            self.assertEqual(self.neden("KANIT: buyuk.txt:1 | xxxxxxxxxxxxxxxx"), "dosya_buyuk")
+        self.assertFalse([a for a, _ in cagri if "--batch" in a])
+        self.assertIsNone(self.neden("KANIT: sinir.txt:1 | xxxxxxxxxxxxxxxx"))
+
+    def test_k13_k18_alinti_siniri(self):
+        self.assertEqual(self.neden("KANIT: tools/x.py:1 | def topla(a"), "alinti_kisa")
+        self.assertEqual(self.neden("KANIT: tools/x.py:1 | def topla(a,"), "alinti_kisa")
+        self.assertIsNone(self.neden("KANIT: tools/x.py:1 | def topla(a, b"))
+        self.assertIsNone(self.neden("KANIT: docs/crlf.md:2 | ikinci uzun satir\r"))
+        self.assertIsNone(self.neden("KANIT: docs/crlf.md:1 |   birinci uzun satir  "))
+
+    def test_k14_k20_sizinti_yok(self):
+        r = self.d(DOGRU, DOGRU.replace("a + b", "SENTINEL"), "KANIT: gizli/SENTINEL.py:1 | yeterince uzun alinti", "KANIT: SENTINEL")
+        self.assertEqual(r["hatali"], [{"sira": 2, "neden": "tekrar"}, {"sira": 3, "neden": "dosya_yok"}, {"sira": 4, "neden": "bicim"}])
+        self.assertEqual(set(r), {"durum", "toplam", "eslesen", "hatali"})
+        for r in (r, self.d(DOGRU, sha="b" * 40)):
+            for parca in ("SENTINEL", "x.py", "return", "fatal"):
+                self.assertNotIn(parca, str(r))
+
+    def test_k19_tekrar(self):
+        r = self.d(DOGRU, "KANIT: tools/x.py:1 | def topla(a, b)", DOGRU, "KANIT: tools/x.py:02 | return a + b  # iki")
+        self.assertEqual((r["eslesen"], r["hatali"]), (2, [{"sira": 3, "neden": "tekrar"}, {"sira": 4, "neden": "tekrar"}]))
+
+    def test_k17_gecersiz_sha(self):
+        with patch.object(kanit.subprocess, "run", side_effect=AssertionError):
+            for sha in ("--help", "HEAD", "HEAD:tools/x.py", "a" * 39, "a" * 41, "A" * 40, "a" * 40 + "\n", None, 5):
+                self.bos(kanit.denetle(DOGRU, sha, self.kok), "kaynak_yok")
+
+    def test_k21_ortam_ve_degistirme(self):
+        kotu = self.tmp / "kotu"
+        kotu.mkdir()
+        g(kotu, "init", "-q")
+        with patch.dict(os.environ, {"GIT_DIR": str(kotu / ".git"), "GIT_OBJECT_DIRECTORY": str(kotu), "Git_Trace": "1", "GIT_CONFIG_COUNT": "x"}):
+            self.assertIsNone(self.neden(DOGRU))
+        sahte = g(self.kok, "hash-object", "-w", "--stdin", girdi=b"a\nsahte icerik bu satirda\n")
+        asil = g(self.kok, "rev-parse", self.sha + ":tools/x.py")
+        g(self.kok, "update-ref", "refs/replace/" + asil, sahte)
+        self.addCleanup(g, self.kok, "update-ref", "-d", "refs/replace/" + asil)
+        self.assertIsNone(self.neden(DOGRU))
+        self.assertEqual(self.neden("KANIT: tools/x.py:2 | sahte icerik bu satirda"), "alinti_farkli")
+
+    def test_k22_eksik_nesne_ag_yok(self):
+        g(self.kok, "config", "uploadpack.allowFilter", "true")
+        g(self.kok, "config", "uploadpack.allowAnySHA1InWant", "true")
+        kismi = self.tmp / "kismi"
+        g(self.tmp, "clone", "-q", "--bare", "--filter=blob:none", self.kok.as_uri(), str(kismi))
+        eksik = lambda: g(kismi, "rev-list", "--objects", "--missing=print", self.sha).count("?")
+        once = eksik()
+        self.assertGreater(once, 0)
+        self.bos(self.d(DOGRU, kok=kismi), "okunamadi")
+        with patch.object(kanit, "ortam", lambda: {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}):
+            self.bos(self.d(DOGRU, kok=kismi), "okunamadi")  # eski git GIT_NO_LAZY_FETCH bilmez; protokol yasagi yeter
+        self.assertEqual(eksik(), once)
+
+    def test_k23_beklenmeyen(self):
+        with patch.object(kanit, "ayikla", side_effect=RuntimeError("SENTINEL")):
+            self.bos(self.d(DOGRU), "okunamadi")
+        self.bos(kanit.denetle(None, self.sha, self.kok), "okunamadi")
+
+    def test_k24_ortak_sure(self):
+        gercek, sureler = subprocess.run, []
+        def yavas(*args, **kw):
+            sureler.append(kw["timeout"])
+            time.sleep(0.05)
+            return gercek(*args, **kw)
+        with patch.object(kanit.subprocess, "run", side_effect=yavas):
+            self.d(DOGRU)
+        self.assertEqual(len(sureler), 3)
+        self.assertTrue(sureler[0] <= kanit.AZAMI_SURE and sureler[1] <= sureler[0] - 0.05 and sureler[2] <= sureler[1] - 0.05)
+        with patch.object(kanit, "AZAMI_SURE", 0), patch.object(kanit.subprocess, "run") as kosu:
+            self.bos(self.d(DOGRU), "okunamadi")
+            kosu.assert_not_called()
+
+
+class DetayTests(genel.GenelSeritTests):
+    def kart_ozetli(self, ozet):
+        card, target = self.review_kart()
+        return card, target, lambda session: dict(structured_output={"summary": ozet})
+
+    def test_k15_k16_detay(self):
+        ci = lambda sha: {"ubuntu": "success", "windows": "success"}
+        card, target, getir = self.kart_ozetli("42 kontrol")
+        with patch.object(pilot, "lookup", return_value=(dict(card, source_sha="c" * 40), target, None)), patch.object(kanit, "denetle") as cagri:
+            pilot.detail("GEN-01", fetch=getir, ci=ci)
+            cagri.assert_called_once_with("42 kontrol", "c" * 40)
+        with patch.object(kanit, "denetle", return_value={"durum": "kanit_yok"}) as cagri:
+            det = pilot.detail("GEN-01", fetch=getir, ci=ci)
+            cagri.assert_called_once_with("42 kontrol", card["source_sha"])
+            self.assertEqual(det["kanit"], {"durum": "kanit_yok"})
+            self.assertEqual(pilot.detail("GEN-01", fetch=lambda session: dict(structured_output={"summary": "baska"}), ci=ci),
+                             {"error": "summary_mismatch"})
+            self.assertEqual(cagri.call_count, 1)
+        with patch.object(kanit, "olc", side_effect=RuntimeError("SENTINEL")):
+            det = pilot.detail("GEN-01", fetch=getir, ci=ci)
+        self.assertEqual((det["summary"], det["kanit"]["durum"]), ("42 kontrol", "okunamadi"))
+        self.assertTrue(det["detail_nonce"])
+
+    def test_k25_istem(self):
+        istem = pilot.request_body_genel("GEN-1", "soru", 1, sha="a" * 40)["prompt"]
+        self.assertGreater(istem.index("KANIT: <repo-relative path>:<line number> | "), istem.index("--->8---"))
+
+
+for ad in dir(genel.GenelSeritTests):  # yalniz yardimcilar; genel testleri kendi modulunde kosar
+    if ad.startswith("test_"):
+        setattr(DetayTests, ad, None)
+
+if __name__ == "__main__":
+    yukle = unittest.defaultTestLoader.loadTestsFromTestCase
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(unittest.TestSuite([yukle(KanitTests), yukle(DetayTests)]))
+    if result.wasSuccessful() and not result.skipped and not result.expectedFailures and not result.unexpectedSuccesses:
+        for _ in range(result.testsRun):
+            print("[OK] test_pilot_kanit")
+    raise SystemExit(0 if result.wasSuccessful() else 1)
