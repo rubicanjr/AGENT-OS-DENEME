@@ -11,6 +11,7 @@ FULL_SECURE ön incelemesi (A1, A2) `D-284_PRE_REVIEW.md` içindedir. `gate` ve 
 | `gate` | `master`'da kapı kodu yoksa base dalındaki, o da yoksa PR'daki kopya koşuyordu | Yalnız `origin/master`; okunamazsa iş kırmızı |
 | `promote` | PR head'inde `gate`/`ubuntu`/`windows` adlı yeşil check arıyordu | Tek PR, en yeni `verify.yml` `pull_request` koşusu ve o koşunun üç işi; `.github` altını değiştiren PR'da otomatik terfi yok; commit, PR head'ini ikinci ebeveyn olarak taşıyan merge commit'i olmalı |
 | allowlist `limits` | Kapı okumuyordu; boş bırakılırsa satır ölçümü atlanıyordu | Boş olmayan nesne, pozitif tam sayı, head'de var olan yol, çift anahtar yok, değişen her dosya kapsanır |
+| `ofis_guncelle.py` | `stable`'daki yeni sürüm sormadan kuruluyordu | Konsolda `E` yazılmadan kurulmaz; 60 sn yanıtsızlık, başka yanıt ya da konsol yoksa kurulmaz, Ofis eski sürümle açılır |
 
 `limits` kapsamı dışında kalan yalnız `.md` dosyaları ve kapanış yollarıdır.
 
@@ -20,10 +21,15 @@ FULL_SECURE ön incelemesi (A1, A2) `D-284_PRE_REVIEW.md` içindedir. `gate` ve 
 - `limits` mutasyonu: koşullar tek tek bozuldu, 10/10 yakalandı. İlk koşuda `.md` istisnası yakalanmamıştı; L8 bunun için eklendi.
 - `gate` ve `promote` mutasyonu: 24 koşuldan 19'u testle yakalanır. Kalan 5'i yedek kontroldür (dört `gh` hata çıkışı ve koşu numarası biçimi): kaldırılınca sonraki kontrol yine `stable`'ı yazdırmaz, bu yüzden sonuç değişmez. Sonradan eklenen koşullarda (P9-P11) 10 mutasyonun 10'u yakalandı.
 
+- `scripts/ofis_guncelle.py --self-test`: 55/55 (yeni: O1-O6, O8-O12). Mevcut beklentiler değişmedi; onay sorusu eski testlerde `E` sayılır. Linux'ta gerçek sözde-konsol, Windows yolunda sahte tuş okuma.
+- Onay mutasyonu: 25 denemeden 24'ü yakalandı, bozulmamış kopya geçti. Yakalanmayan (`merge` hedefi `origin/stable`): bu ref yalnız fetch anında güncellenir, bu yüzden ekrandaki SHA ile aynıdır.
+
 ## Kural değişikliğinin yan etkisi
 Allowlist `limits` içine henüz var olmayan dosya yazılamaz. Bu yüzden inceleme dosyaları (`D-NNN_INDEPENDENT_REVIEW.md`, `D-NNN-review.json`) `limits`'e konmaz; `unfrozen`'da durur. Eski kapalı kararların allowlist'leri etkilenmez.
 
 ## Açık kalanlar
+- Son bağımsız inceleme `9f524c1` içindi (yüksek 3, orta 4, düşük 5). Açılış onayı bunun üzerine eklendi; bu sürümün incelemesi YAPILMADI.
+- Gerçek PowerShell 5.1 konsolunda soru, Ctrl+C ve metin seçimi ÖLÇÜLMEDİ. Soruyu getiren sürümün kendisi bir kez sormadan kurulur.
 - `gate_job_spoof`: PR kendi `verify.yml`'ini değiştirip sahte yeşil iş üretebilir. İlk incelemenin 1. parçası (head `4874eb3`, tamamlanmadı: 1/4 parça) bunu yüksek yazdı. Bunun üzerine `.github` değiştiren PR'ın merge'de kendiliğinden `stable`'a geçmesi durduruldu. Açık **tam kapanmadı**: kötü niyetli iş akışı bir kez `master`'a girerse sonraki koşuları o belirler. Koruma, korunan yol incelemesi ve operatör kararıdır; tam çözüm ayrı `agentos-gate` uygulamasıdır.
 - Bu PR `.github` değiştirdiği için içeriği `stable`'a ancak bir sonraki uygun merge ile gider. LIMIT SUPERSESSION: `verify.yml` 115->122.
 - `review_provenance`: inceleme kaydının kaynağı makineyle kanıtlanmaz.

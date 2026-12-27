@@ -7,6 +7,8 @@
   "scripts/ci_regression.txt",
   "scripts/ci_protected_paths.txt",
   "scripts/office_verifier_d284.ps1",
+  "scripts/ofis_guncelle.py",
+  "AGENTS.md",
   "superagent/03_briefs/D-284_BRIEF.md",
   "superagent/03_briefs/D-284_allowlist.json",
   "superagent/03_briefs/D-284_REPORT.md",
@@ -30,7 +32,9 @@
   "superagent/03_briefs/D-284_INDEPENDENT_REVIEW.md": "Bagimsiz son inceleme, ozgun bayt.",
   "superagent/04_docs_memory_context/qa_reports/D-284.json": "Builder oz degerlendirmesi.",
   "superagent/04_docs_memory_context/qa_reports/D-284-review.json": "Inceleme kaydi.",
-  "superagent/00_charter/DECISION_LOG.md": "Yalniz sona D-284 satiri."
+  "superagent/00_charter/DECISION_LOG.md": "Yalniz sona D-284 satiri.",
+  "scripts/ofis_guncelle.py": "Yalniz guncelle() icinde operator onayi, onay okuma, temiz() gorunmez karakterler, kirli_yollar ayirmasi ve self-test O1-O12.",
+  "AGENTS.md": "Yalniz `Guncelleme` satirina onay cumlesi."
  },
  "limits": {
   ".github/workflows/verify.yml": 122,
@@ -40,11 +44,13 @@
   "scripts/ci_protected_paths.txt": 60,
   "scripts/office_verifier_d284.ps1": 135,
   "superagent/03_briefs/D-284_BRIEF.md": 120,
-  "superagent/03_briefs/D-284_allowlist.json": 70,
+  "superagent/03_briefs/D-284_allowlist.json": 75,
   "superagent/03_briefs/D-284_REPORT.md": 130,
   "superagent/03_briefs/D-284_PRE_REVIEW.md": 150,
   "superagent/04_docs_memory_context/qa_reports/D-284.json": 32,
-  "superagent/00_charter/DECISION_LOG.md": 385
+  "superagent/00_charter/DECISION_LOG.md": 385,
+  "scripts/ofis_guncelle.py": 690,
+  "AGENTS.md": 145
  },
  "frozen": [
   "* (unfrozen disindaki tum yollar)"
