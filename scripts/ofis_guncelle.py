@@ -87,7 +87,9 @@ def satir_oku(sure):
     if os.name != "nt":
         import select, termios
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
-        return sys.stdin.readline() if select.select([sys.stdin], [], [], sure)[0] else None
+        if not select.select([sys.stdin], [], [], sure)[0]: return None
+        yanit = os.read(sys.stdin.fileno(), 4096).decode("utf-8", "replace")  # tek okuma: Ctrl+D ile biten yarim satir ne bekletir ne onaydir
+        return yanit if yanit.endswith("\n") else None
     import msvcrt
     while msvcrt.kbhit(): msvcrt.getwch()
     while time.monotonic() < son:
@@ -562,7 +564,11 @@ with p.locked(create=True) as (h, _):
         ret_ = ["", "\n", "h", "evet", "EE", "E E", "\u0415", "?E", None, EOFError(), OSError(), ValueError(), KeyboardInterrupt()]
         t("O2 bos / h / evet / benzer harf / sure doldu / EOF / Ctrl+C / okuma hatasi -> ret", [sor(x) for x in ret_] == [False] * len(ret_))
         t("O3 giris ya da cikis konsol degil / giris yok -> okumadan ret", [sor("E", a, b) for a, b in ((False, True), (True, False), (None, True))] == [False] * 3)
-        def hal(w): return [g(w, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/ofis/onceki"), g(w, "rev-parse", "HEAD"), g(w, "status", "--porcelain")]
+        def hal(w):
+            """Refler, HEAD ve agac. `g` degil urunun `git`i: satir sonu ayari farkli okunursa Windows'ta temiz agac bazen kirli gorunur."""
+            o = [git(w, *x) for x in (("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/ofis/onceki"), ("rev-parse", "HEAD"), ("status", "--porcelain"))]
+            if any(rc for rc, _ in o): raise RuntimeError("durum okunamadi")
+            return o
         up, w = kur("o1"); once = g(w, "rev-parse", "HEAD"); yeni = ilerlet(up); a = hal(w); log = []
         o2 = guncelle(w, out=log.append, onay=lambda: False) == 0 and hal(w) == a and "KURULMADI" in log[-1] and "agentos.guncelleme off" in log[-1]
         t("O2b onay yok -> cikis 0, HEAD / ref / agac ayni, KURULMADI yazilir; ekranda 40 haneli surum", o2 and "  kurulacak surum: " + yeni in log and not any("DIKKAT" in l for l in log))
@@ -617,7 +623,7 @@ with p.locked(create=True) as (h, _):
                 if girdi: os.write(m, girdi)
                 try: return p.wait(timeout=20)
                 finally: p.kill(); os.close(m)
-            t("O12 gercek sozde-konsol: E kurar; bos Enter, Ctrl+D ve suresi dolan soru kurmaz", [uc(b"E\n", 15), uc(b"\n", 15), uc(b"\x04", 15), uc(b"", 1)] == [7, 3, 3, 3])
+            t("O12 gercek sozde-konsol: E kurar; bos Enter, Ctrl+D, Enter yerine Ctrl+D ile biten E ve suresi dolan soru kurmaz", [uc(b"E\n", 15), uc(b"\n", 15), uc(b"\x04", 15), uc(b"E\x04\x04", 15), uc(b"E\x04", 15), uc(b"", 1)] == [7, 3, 3, 3, 3, 3])
     except Exception as e:
         t("self-test istisnasi: %r" % (e,), False)
     finally:

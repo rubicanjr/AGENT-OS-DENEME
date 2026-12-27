@@ -22,6 +22,8 @@ FULL_SECURE ön incelemesi (A1, A2) `D-284_PRE_REVIEW.md` içindedir. `gate` ve 
 - `gate` ve `promote` mutasyonu: 24 koşuldan 19'u testle yakalanır. Kalan 5'i yedek kontroldür (dört `gh` hata çıkışı ve koşu numarası biçimi): kaldırılınca sonraki kontrol yine `stable`'ı yazdırmaz, bu yüzden sonuç değişmez. Sonradan eklenen koşullarda (P9-P11) 10 mutasyonun 10'u yakalandı.
 
 - `scripts/ofis_guncelle.py --self-test`: 55/55 (yeni: O1-O6, O8-O12). Mevcut beklentiler değişmedi; onay sorusu eski testlerde `E` sayılır. Linux'ta gerçek sözde-konsol, Windows yolunda sahte tuş okuma.
+- Otomatik PR taraması (Devin Review; bağımsız inceleme SAYILMAZ) `664758e`: Linux konsolunda `E` + iki Ctrl+D, Enter olmadan onay sayılıyor ve süre aşılıyordu (sözde-konsolda ölçüldü: 2 sn yerine 4,6 sn). Tek okumaya geçildi, satır sonu şart; O12 iki yeni durumla genişledi, eski okuma koduyla kırmızı. Windows okuma yolu değişmedi.
+- Windows CI (`2a81d95`, deneme deposu): O5 ve O10 kırmızı; `664758e` tabanlı koşuda O2b ve O10. Neden test ölçümü: `hal()` ağacı `autocrlf=false`, ürün ise sistem ayarı `autocrlf=true` ile okuyordu; aynı ayarla Linux'ta 3 koşunun 1'inde üretildi. `hal()` artık ürünün `git`'ini kullanıyor ve okuma hatasında durur, beklentiler aynı: aynı ayarla 12/12 koşu geçti. Windows'ta yeniden ölçülecek.
 - Onay mutasyonu: 25 denemeden 24'ü yakalandı, bozulmamış kopya geçti. Yakalanmayan (`merge` hedefi `origin/stable`): bu ref yalnız fetch anında güncellenir, bu yüzden ekrandaki SHA ile aynıdır.
 
 ## Kural değişikliğinin yan etkisi
