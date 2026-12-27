@@ -212,6 +212,23 @@ def closing(num):
             QA + d + "-verify.jsonl", QA + d + "-review.json", LOG}
 
 
+def tek_anahtar(ciftler):
+    """JSON nesnesinde ayni anahtar iki kez gecemez: okuyucular farkli degeri secebilir."""
+    d = dict(ciftler)
+    if len(d) != len(ciftler): raise ValueError("cift anahtar")
+    return d
+
+
+def limit_ihlalleri(lim, changed, head_yollar, num):
+    """D-284: bos/bozuk `limits` verifier'in satir olcumunu sessizce atlatir. Kod uzantisi listesi yok: `*.md` ve kapanis
+    yollari disinda degisen ve head'de duran HER dosya limitli olmali. Sayinin buyuklugu olculmez (inceleme isi)."""
+    if not isinstance(lim, dict) or not lim: return ["limits bos olmayan nesne degil"]
+    out = ["limit pozitif tam sayi degil: " + p for p, v in lim.items() if type(v) is not int or v < 1]
+    out += ["limitli yol head'de yok: " + p for p in lim if p not in head_yollar]
+    return sorted(out + ["degisen dosya limitsiz: " + p for p in changed
+                         if p in head_yollar and p not in lim and not p.endswith(".md") and not is_closing(p, num)])
+
+
 def is_closing(path, num): return path in closing(num) or bool(LOGBOOK_RE.match(path))
 
 
@@ -467,11 +484,14 @@ def gate(root, base_ref, head_ref, branch, run_check=None, r=None):
         r.chk("head DECISION_LOG'da D-%s satiri var (yoksa karar KAPANMAMIS; merge yok)" % num,
               ("| **D-%s** |" % num).encode() in (show(root, head, LOG) or b""))
         try:
-            al = json.loads(al_raw.decode("utf-8-sig"))
+            al = json.loads(al_raw.decode("utf-8-sig"), object_pairs_hook=tek_anahtar)
             al_ok = isinstance(al, dict) and al.get("decision") == "D-" + num and isinstance(al.get("unfrozen"), list)
         except ValueError:
             al, al_ok = {}, False
         r.chk("allowlist JSON gecerli, decision=D-%s" % num, al_ok)
+        lih = limit_ihlalleri(al.get("limits"), changed, ht, num) if al_ok else []
+        for x in lih: r.say("  " + x)
+        r.chk("allowlist limits dolu, gecerli ve degisen dosyalari kapsiyor (ihlal=%d)" % len(lih), al_ok and not lih)
         viol = frozen_violations(root, base, head, changed, al.get("unfrozen", []) if al_ok else [], num)
         for p, why in viol: r.say("  allowlist disi degisiklik: %s (%s)" % (p, why))
         r.chk("frozen_src_m=0: degisen her yol unfrozen'da, harf duyarli (ihlal=%d)" % len(viol), al_ok and not viol)
@@ -684,10 +704,15 @@ class _Repo:
 
     def decision(self, num, unfrozen, verifier=None):
         """allowlist + verifier + DECISION_LOG'a eklenen karar satiri (kapanis sarti)."""
-        files = {BRIEFS + "D-%s_allowlist.json" % num: json.dumps({"decision": "D-" + num, "unfrozen": list(unfrozen) + [LOG], "tests": ["a"]}),
+        files = {BRIEFS + "D-%s_allowlist.json" % num: json.dumps({"decision": "D-" + num, "unfrozen": list(unfrozen) + [LOG], "tests": ["a"], "limits": _limit(num, [p for p in unfrozen if os.path.exists(os.path.join(self.root, p))])}),
                  "scripts/office_verifier_d%s.ps1" % num: verifier or self.VER.replace("D-NNN", "D-" + num),
                  LOG: self.LOG0 + "| **D-%s** | yeni | ICRA | CLOSED |\n" % num}
         return files
+
+
+def _limit(num, yollar):
+    """Self-test: kapinin istedigi en kucuk gecerli `limits`."""
+    return {p: 9 for p in [*yollar, BRIEFS + "D-%s_allowlist.json" % num, "scripts/office_verifier_d%s.ps1" % num] if not p.endswith(".md") and not is_closing(p, num)}
 
 
 def self_test():
@@ -801,7 +826,7 @@ def self_test():
         # G91: tests yalniz OZEL girdiler -> FAIL (D-235 G-9)
         qz = reviewed("d-200-ozel-atlatma")
         import json as _j3
-        qz.commit({BRIEFS + "D-200_allowlist.json": _j3.dumps({"decision": "D-200", "unfrozen": uf, "tests": ["journal_sha_unchanged", "cors_H18_H23"]})})
+        qz.commit({BRIEFS + "D-200_allowlist.json": _j3.dumps({"decision": "D-200", "unfrozen": uf, "tests": ["journal_sha_unchanged", "cors_H18_H23"], "limits": _limit("200", uf)})})
         t("G91 tests yalniz OZEL girdiler -> FAIL (D-235 G-9)", failed(qz.run("d-200-ozel-atlatma"), "OZEL-disi"))
         # G90: review artefakti silme -> FAIL (D-235 G-8)
         qx = reviewed("d-200-artefakt-sil")
@@ -810,14 +835,14 @@ def self_test():
         qb = reviewed("d-200-tests-bos")
         import json as _j2
         alp2 = BRIEFS + "D-200_allowlist.json"
-        qb.commit({alp2: _j2.dumps({"decision": "D-200", "unfrozen": uf, "tests": []})})
+        qb.commit({alp2: _j2.dumps({"decision": "D-200", "unfrozen": uf, "tests": [], "limits": _limit("200", uf)})})
         t("G89 tests bos liste -> FAIL (D-235 G-7)", failed(qb.run("d-200-tests-bos"), "bos degil"))
         # D-236 G-4/G-5 negatif testleri
         qn = reviewed("d-200-tests-null")
         # allowlist'i tests:null ile yeniden yaz — decision() ilk commit'te duzgun yazmisti; simdi boz
         import json as _j
         alp = BRIEFS + "D-200_allowlist.json"
-        bozuk = _j.dumps({"decision": "D-200", "unfrozen": uf, "tests": None})
+        bozuk = _j.dumps({"decision": "D-200", "unfrozen": uf, "tests": None, "limits": _limit("200", uf)})
         qn.commit({alp: bozuk})
         t("G84 tests:null kapiyi cokertmeden FAIL (D-236 G-4)", failed(qn.run("d-200-tests-null"), "tests alani liste"))
         qd = repo(); qd.branch("devin/9-docs"); qd.commit({"superagent/03_briefs/D-150_INDEPENDENT_REVIEW.md": "sahte temiz review\n"})
@@ -836,9 +861,34 @@ def self_test():
         p = repo(); p.branch("d-200-reg2"); f = p.decision("200", [al, vs, REGRESSION]); f[REGRESSION] = "a 1\nb 2\n"; p.commit(f)
         t("G21 asgari self-test sayisi dusuruldu -> FAIL", failed(p.run("d-200-reg2"), "regresyon listesi"))
 
+        # D-284: `limits` alani. Her vaka gecerli L-taban'dan tek farkla ayrilir.
+        XL, TL = "tools/x.py", {"tools/x.py": 9, al: 9, vs: 9}
+
+        def lim(name, limits=TL, ek=None, sil=None, ham=None):
+            q = repo(); q.branch("d-200-" + name); f = q.decision("200", [al, vs, XL, "tools/yeni.PY", "scripts/run.cmd", "tools/run", "tools/buyuk.txt", "scripts/a.sh", "superagent/not.md"]); f[XL] = "x = 2\n"
+            d = json.loads(f[al]); d.pop("limits")
+            if limits is not Ellipsis: d["limits"] = limits
+            f[al] = ham(json.dumps(d)) if ham else json.dumps(d); f.update(ek or {}); q.commit(f)
+            if sil: q.commit({sil: None})
+            return q.run("d-200-" + name)
+        L = "limits dolu"
+        t("L6 gecerli limits -> PASS", lim("l6").fail == 0)
+        t("L1 limits yok / bos / liste / null -> FAIL", all(failed(lim("l1%d" % i, v), L) for i, v in enumerate([Ellipsis, {}, [XL], None])))
+        t("L2 limit 0 / negatif / metin / bool / ondalik / nesne -> FAIL",
+          all(failed(lim("l2%d" % i, dict(TL, **{XL: v})), L) for i, v in enumerate([0, -1, "9", True, 9.0, {"a": 1}])))
+        t("L3 limits anahtari head'de yok -> FAIL", failed(lim("l3", dict(TL, **{"tools/yok.py": 9})), L))
+        t("L4 degisen dosya limitsiz (.py, .PY, .cmd, uzantisiz, .py yerine .txt) -> FAIL",
+          failed(lim("l40", {al: 9, vs: 9}), L) and all(failed(lim("l4%d" % i, ek={p: "x\n"}), L)
+              for i, p in enumerate(["tools/yeni.PY", "scripts/run.cmd", "tools/run", "tools/buyuk.txt"], 1)))
+        t("L5 silinen dosya limitsiz -> PASS; limitli kalirsa -> FAIL",
+          not failed(lim("l50", {al: 9, vs: 9}, sil=XL), L) and failed(lim("l51", sil=XL), L))
+        t("L8 degisen .md limitsiz -> PASS (belgelenmis istisna)", lim("l8", ek={"superagent/not.md": "x\n"}).fail == 0)
+        t("L7 allowlist'te cift anahtar -> FAIL",
+          failed(lim("l7", ham=lambda s: s[:-1] + ', "limits": {"tools/x.py": 99999}}'), "allowlist JSON gecerli"))
+
         def with_tests(name, tests):
             q = repo(); q.branch(name)
-            alj = json.dumps({"decision": "D-200", "unfrozen": ["tools/x.py", LOG], "tests": tests})
+            alj = json.dumps({"decision": "D-200", "unfrozen": ["tools/x.py", LOG], "tests": tests, "limits": _limit("200", ["tools/x.py"])})
             q.commit({BRIEFS + "D-200_allowlist.json": alj,
                       "scripts/office_verifier_d200.ps1": q.VER.replace("D-NNN", "D-200"),
                       LOG: q.LOG0 + "| **D-200** | yeni | ICRA | CLOSED |\n", "tools/x.py": "x = 2\n"})

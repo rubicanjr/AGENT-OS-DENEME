@@ -1,9 +1,9 @@
 # D-139 CI_VERIFIER: bagimsiz VERIFIER = GitHub Actions. Paket kurulumu YOK, repo secret'i YOK.
 # Ag: actions/checkout + (yalniz `gate` ve `promote` job'larinda) gh api (otomatik github.token).
-# `gate` job'u PR KODU KOSTURMAZ: karar kapisini origin/master'daki scripts/ci_gate.py ile olcer (master'da yoksa base dal, o da yoksa
-# BOOTSTRAP). GH_TOKEN yalniz `gate` (salt okunur) ve `promote` job'larinda; PR kodu kosan `ubuntu` / `windows` job'larinda token YOK.
-# Yazma izni YALNIZ `promote` job'unda: repo kodu kosmaz, checkout yok; master'a merge edilmis VE uc check'i (gate, ubuntu, windows)
-# success olan PR'dan gelen commit'i `stable`a ileri sarar.
+# `gate` job'u PR KODU KOSTURMAZ: karar kapisini origin/master'daki scripts/ci_gate.py ile olcer (okunamazsa FAIL;
+# baska kopya kosulmaz). GH_TOKEN yalniz `gate` (salt okunur) ve `promote` job'larinda; PR kodu kosan `ubuntu` / `windows` job'larinda token YOK.
+# Yazma izni YALNIZ `promote` job'unda: repo kodu kosmaz, checkout yok; master'a merge edilmis VE en yeni verify.yml kosusunda uc isi
+# (gate, ubuntu, windows) success olan PR'dan gelen commit'i `stable`a ileri sarar.
 name: verify
 on:
   pull_request:
@@ -65,11 +65,9 @@ jobs:
           G="$RUNNER_TEMP/ci_gate_base.py"
           if git show "origin/master:scripts/ci_gate.py" > "$G" 2>/dev/null; then
             echo "[OK]   kapi kodu origin/master'dan okundu"
-          elif git show "origin/$CI_BASE_REF:scripts/ci_gate.py" > "$G" 2>/dev/null; then
-            echo "[BOOTSTRAP] master'da scripts/ci_gate.py yok; PR'in base dalindaki kullanildi (origin/$CI_BASE_REF)"
           else
-            git show "$CI_HEAD_SHA:scripts/ci_gate.py" > "$G"
-            echo "[BOOTSTRAP] master'da ve base dalda scripts/ci_gate.py yok; head'deki kullanildi (yalniz kapiyi ilk getiren PR)"
+            echo "[FAIL] origin/master'da scripts/ci_gate.py okunamadi; base dal ya da PR head'indeki kopya KOSULMAZ (fail-closed)"
+            exit 1
           fi
           python3 "$G" --root "$GITHUB_WORKSPACE" --from-env
   promote:
@@ -80,7 +78,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-      checks: read
+      actions: read
     steps:
       - name: stable dalini CI-yesil commit'e ileri sar (force YOK)
         env:
@@ -90,13 +88,17 @@ jobs:
         run: |
           set -eu
           # Hata/bos deger = terfi YOK (fail-closed): her kosul "saglanmiyorsa cik" bicimindedir.
-          H=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "master")][0].head.sha // ""')
-          case "$H" in
-            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
-            *) echo "stable ILERLETILMEDI: $SHA master'a merge edilmis bir PR'a ait degil (dogrudan push)"; exit 1 ;;
-          esac
-          OK=$(gh api "repos/$REPO/commits/$H/check-runs?per_page=100" --jq '[.check_runs[] | select(.conclusion == "success") | .name | select(. == "gate" or . == "ubuntu" or . == "windows")] | unique | length')
-          [ "${OK:-0}" -eq 3 ] || { echo "stable ILERLETILMEDI: PR head $H icin gate/ubuntu/windows check'lerinin ucu de success degil (olculen=${OK:-?})"; exit 1; }
+          dur() { echo "stable ILERLETILMEDI: $1"; exit 1; }
+          H=$(gh api "repos/$REPO/commits/$SHA/pulls?per_page=100" --jq '[.[] | select(.merged_at != null and .base.ref == "master")] | if length == 1 then .[0].head.sha else "" end') || dur "PR listesi okunamadi"
+          printf '%s' "$H" | grep -Eqx '[0-9a-f]{40}' || dur "$SHA master'a merge edilmis TEK bir PR'a ait degil (dogrudan push ya da belirsiz)"
+          # Check adi kanit degildir (baska workflow ayni adi uretebilir): sonuc, bu head'in EN YENI verify.yml PR kosusundan okunur.
+          # Ayni head birden cok PR'da ise kosunun hangi PR'a ait oldugu belirsizdir -> terfi YOK.
+          N=$(gh api "repos/$REPO/commits/$H/pulls?per_page=100" --jq "[.[] | select(.head.sha == \"$H\")] | length") || dur "head PR listesi okunamadi"
+          [ "$N" = 1 ] || dur "PR head $H tek bir PR'a ait degil (olculen=${N:-?})"
+          RUN=$(gh api "repos/$REPO/actions/workflows/verify.yml/runs?head_sha=$H&event=pull_request&per_page=100" --jq "[.workflow_runs[] | select(.path == \".github/workflows/verify.yml\" and .event == \"pull_request\" and .head_sha == \"$H\")] | max_by(.id) | if .status == \"completed\" then .id else \"\" end") || dur "verify kosulari okunamadi"
+          printf '%s' "$RUN" | grep -Eqx '[0-9]+' || dur "PR head $H icin bitmis en yeni verify kosusu yok"
+          OK=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq "[.jobs[] | select(.head_sha == \"$H\" and (.name == \"gate\" or .name == \"ubuntu\" or .name == \"windows\"))] | if length == 3 and all(.[]; .conclusion == \"success\") then ([.[].name] | unique | length) else 0 end") || dur "kosu isleri okunamadi"
+          [ "$OK" = 3 ] || dur "kosu $RUN icinde gate/ubuntu/windows islerinin ucu de success degil (olculen=${OK:-?})"
           if gh api "repos/$REPO/git/ref/heads/stable" > /dev/null 2>&1; then
             gh api -X PATCH "repos/$REPO/git/refs/heads/stable" -f sha="$SHA" -F force=false > /dev/null
           else

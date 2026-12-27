@@ -1,0 +1,35 @@
+# D-284 RAPOR — kapı ve `stable` sıkılaştırması
+
+## Gerçek Durum (kanıta bağlı)
+Kod ve testler Linux'ta tamam. **Bağımsız son inceleme YAPILMADI**, Windows ölçülmedi, `promote` gerçek GitHub'da koşmadı. Taban `master` `d74a631` (D-260 birleştirildi; tek çakışma DECISION_LOG'daydı, iki tarafın satırları duruyor. LIMIT SUPERSESSION: `DECISION_LOG.md` 375->385). verify kaydı ve merge yapılmadı.
+
+FULL_SECURE ön incelemesi (A1, A2) `D-284_PRE_REVIEW.md` içindedir. `gate` ve `promote` değişikliğinin ilk taslağı bu ön incelemeden **önce** yazılmıştı; yalnız `limits` kuralı baştan sona ön incelemeden sonra yazıldı.
+
+## Ne değişti
+| Yer | Önce | Sonra |
+|---|---|---|
+| `gate` | `master`'da kapı kodu yoksa base dalındaki, o da yoksa PR'daki kopya koşuyordu | Yalnız `origin/master`; okunamazsa iş kırmızı |
+| `promote` | PR head'inde `gate`/`ubuntu`/`windows` adlı yeşil check arıyordu | Tek PR, en yeni `verify.yml` `pull_request` koşusu ve o koşunun üç işi |
+| allowlist `limits` | Kapı okumuyordu; boş bırakılırsa satır ölçümü atlanıyordu | Boş olmayan nesne, pozitif tam sayı, head'de var olan yol, çift anahtar yok, değişen her dosya kapsanır |
+
+`limits` kapsamı dışında kalan yalnız `.md` dosyaları ve kapanış yollarıdır.
+
+## Testler (Linux)
+- `scripts/ci_gate.py --self-test`: 110/110 (yeni: L1-L8). Mevcut testlerin beklentisi değişmedi; ortak test verisine geçerli `limits` eklendi.
+- `tools/test_promote.py --self-test`: 9/9 (P1-P8, K1). `verify.yml`'deki gerçek betik, gerçek `jq` ve `git` ile koşar; `gh` sahtedir.
+- `limits` mutasyonu: koşullar tek tek bozuldu, 10/10 yakalandı. İlk koşuda `.md` istisnası yakalanmamıştı; L8 bunun için eklendi.
+- `gate` ve `promote` mutasyonu: 24 koşuldan 19'u testle yakalanır. Kalan 5'i yedek kontroldür (dört `gh` hata çıkışı ve koşu numarası biçimi): kaldırılınca sonraki kontrol yine `stable`'ı yazdırmaz, bu yüzden sonuç değişmez.
+
+## Kural değişikliğinin yan etkisi
+Allowlist `limits` içine henüz var olmayan dosya yazılamaz. Bu yüzden inceleme dosyaları (`D-NNN_INDEPENDENT_REVIEW.md`, `D-NNN-review.json`) `limits`'e konmaz; `unfrozen`'da durur. Eski kapalı kararların allowlist'leri etkilenmez.
+
+## Açık kalanlar
+- `gate_job_spoof`: PR kendi `verify.yml`'ini değiştirip sahte yeşil iş üretebilir. Koruma, korunan yol incelemesi ve operatör kararıdır.
+- `review_provenance`: inceleme kaydının kaynağı makineyle kanıtlanmaz.
+- `limit_ust_siniri`: PR kendi limitini yüksek yazabilir ya da kodu `.md` adıyla ekleyebilir.
+- Art arda iki merge'de ilk `promote` iptal olabilir; `stable` sonraki merge'e kadar geride kalır.
+- 100'den fazla API satırı denenmedi.
+- Yeni kapı kuralları ancak merge'den sonra etkilidir.
+
+## TRAP raporu
+T5: `ci_gate.py` limiti 1080, pay dar. T9: hiçbir test gevşetilmedi. Diğerlerinde ihlal görülmedi.
