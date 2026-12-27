@@ -1,5 +1,6 @@
 """D-285 kaynak denetimi testleri (K1-K24). Cevrimdisi: gecici git deposu, saglayici sahte."""
 import os, shutil, subprocess, sys, tempfile, time, unittest
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
 
@@ -238,6 +239,22 @@ class DetayTests(genel.GenelSeritTests):
             det = pilot.detail("GEN-01", fetch=getir, ci=ci)
         self.assertEqual((det["summary"], det["kanit"]["durum"]), ("42 kontrol", "okunamadi"))
         self.assertTrue(det["detail_nonce"])
+
+    def test_k26_detay_gercek_depo(self):
+        """Sahte olan yalniz saglayici ve CI: detail bu deponun HEAD'ini gercek git ile okur."""
+        sha = g(ROOT, "rev-parse", "HEAD")
+        satir = g(ROOT, "show", "HEAD:AGENTS.md").splitlines()[0]
+        ozet = "Sonuc\nKANIT: AGENTS.md:1 | %s\nKANIT: AGENTS.md:2 | %s" % (satir, satir)
+        card, target, getir = self.kart_ozetli(ozet)
+        card = dict(card, source_sha=sha, summary_sha256=sha256(ozet.encode("utf8")).hexdigest())
+        def al(**alan):
+            with patch.object(pilot, "lookup", return_value=(dict(card, **alan), target, None)):
+                return pilot.detail("GEN-01", fetch=getir, ci=lambda sha: {})
+        det = al()
+        self.assertEqual(set(det), {"summary", "summary_sha256", "ci", "kanit", "detail_nonce"})
+        self.assertEqual((det["kanit"]["durum"], det["kanit"]["toplam"], det["kanit"]["eslesen"], [h["sira"] for h in det["kanit"]["hatali"]]),
+                         ("denetlendi", 2, 1, [2]))
+        self.assertEqual(al(source_sha="d" * 40)["kanit"]["durum"], "kaynak_yok")
 
     def test_k25_istem(self):
         istem = pilot.request_body_genel("GEN-1", "soru", 1, sha="a" * 40)["prompt"]

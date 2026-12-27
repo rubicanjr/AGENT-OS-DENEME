@@ -56,7 +56,8 @@ await bak("E4c sinir asildi", { durum: "sinir_asildi", toplam: 0, eslesen: 0, ha
 const D = (toplam, eslesen, hatali = []) => ({ durum: "denetlendi", toplam, eslesen, hatali });
 const kotu = [undefined, null, {}, [], "denetlendi", { durum: "bilinmeyen" }, { durum: "toString" }, { durum: 5 }, D(1, 2), D(-1, -1), D(1, -1), D(1, -1, [{ sira: 1, neden: "yol" }, { sira: 2, neden: "yol" }]), D(0, 0), D(2, 1),
   D("1", "1"), D(1.5, 1.5), { durum: "denetlendi", toplam: 1, eslesen: 1 , hatali: [{ sira: 1, neden: "yol" }] }, D(2, 1, [{ sira: 2, neden: "<b>x" }]),
-  D(2, 1, [{ sira: 2, neden: "constructor" }]), D(2, 1, [null]), D(2, 1, [{ sira: "2", neden: "yol" }])];
+  D(2, 1, [{ sira: 2, neden: "constructor" }]), D(2, 1, [null]), D(2, 1, [{ sira: "2", neden: "yol" }]),
+  D(2, 1, [{ sira: 0, neden: "yol" }]), D(2, 1, [{ sira: 3, neden: "yol" }]), D(3, 1, [{ sira: 2, neden: "yol" }, { sira: 2, neden: "yol" }])];
 for (const [i, k] of kotu.entries()) await bak("E5." + (i + 1) + " bozuk alan basari gibi gorunmez", k, "denetlenmedi");
 check("E6 hicbir durum dogru/gecti/basarili/onay demez", hepsi.every(e => !/(^|[^\p{L}])(doğru|geçti|başarılı|onay)([^\p{L}]|$)/iu.test([e.durum, ...e.blok].join("\n"))));
 check("E7 inceleme kartinda denetim satiri yok", (await ac(D(1, 1), "GEN-R-01")).i === -1);

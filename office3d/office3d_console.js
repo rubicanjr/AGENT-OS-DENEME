@@ -427,7 +427,8 @@ const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edil
 function kanitLines(k) {
   const bad = Array.isArray(k?.hatali) ? k.hatali : [];
   const ok = k?.durum === "denetlendi" && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen) && k.toplam > 0
-    && k.eslesen >= 0 && k.eslesen + bad.length === k.toplam && bad.every(h => Number.isInteger(h?.sira) && Object.hasOwn(KANIT_NEDEN, h.neden));
+    && k.eslesen >= 0 && k.eslesen + bad.length === k.toplam && new Set(bad.map(h => h?.sira)).size === bad.length
+    && bad.every(h => Number.isInteger(h?.sira) && h.sira >= 1 && h.sira <= k.toplam && Object.hasOwn(KANIT_NEDEN, h.neden));
   const text = ok ? k.eslesen + "/" + k.toplam + " alıntı kaynakla aynı"
     : typeof k?.durum === "string" && Object.hasOwn(KANIT_DURUM, k.durum) ? KANIT_DURUM[k.durum] : "denetlenmedi";
   return ["", "Kaynak denetimi  " + text, ...(ok ? bad.map(h => "  " + h.sira + ". KANIT satırı: " + KANIT_NEDEN[h.neden]) : []),
