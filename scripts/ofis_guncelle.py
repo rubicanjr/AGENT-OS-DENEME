@@ -87,7 +87,9 @@ def satir_oku(sure):
     if os.name != "nt":
         import select, termios
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
-        return sys.stdin.readline() if select.select([sys.stdin], [], [], sure)[0] else None
+        if not select.select([sys.stdin], [], [], sure)[0]: return None
+        yanit = os.read(sys.stdin.fileno(), 4096).decode("utf-8", "replace")  # tek okuma: Ctrl+D ile biten yarim satir ne bekletir ne onaydir
+        return yanit if yanit.endswith("\n") else None
     import msvcrt
     while msvcrt.kbhit(): msvcrt.getwch()
     while time.monotonic() < son:
@@ -617,7 +619,7 @@ with p.locked(create=True) as (h, _):
                 if girdi: os.write(m, girdi)
                 try: return p.wait(timeout=20)
                 finally: p.kill(); os.close(m)
-            t("O12 gercek sozde-konsol: E kurar; bos Enter, Ctrl+D ve suresi dolan soru kurmaz", [uc(b"E\n", 15), uc(b"\n", 15), uc(b"\x04", 15), uc(b"", 1)] == [7, 3, 3, 3])
+            t("O12 gercek sozde-konsol: E kurar; bos Enter, Ctrl+D, Enter yerine Ctrl+D ile biten E ve suresi dolan soru kurmaz", [uc(b"E\n", 15), uc(b"\n", 15), uc(b"\x04", 15), uc(b"E\x04\x04", 15), uc(b"E\x04", 15), uc(b"", 1)] == [7, 3, 3, 3, 3, 3])
     except Exception as e:
         t("self-test istisnasi: %r" % (e,), False)
     finally:
