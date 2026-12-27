@@ -32,6 +32,6 @@ test_pilot_durdur 23
 test_pilot_iz 28
 test_pilot_kilit 15
 test_pilot_durum 14
-test_pilot_kanit 22
+test_pilot_kanit 23
 test_office_pilot 42
 test_pairing_store 23

@@ -24,7 +24,7 @@
  "unfreeze_scope": {
   "tools/office_pilot_kanit.py": "Yeni salt okunur denetleyici.",
   "tools/office_pilot.py": "Yalniz genel istem metni ve detail icinde tek kanit alani.",
-  "tools/test_pilot_kanit.py": "Yeni cevrimdisi testler K1-K25.",
+  "tools/test_pilot_kanit.py": "Yeni cevrimdisi testler K1-K27.",
   "tools/test_pilot_genel.py": "Yalniz detail anahtar kumesine kanit.",
   "tools/test_pilot_inceleme.py": "Yalniz detail anahtar kumesine kanit.",
   "office3d/office3d_console.js": "Yalniz kanitLines, sabitleri ve genel kartta gosterimi.",

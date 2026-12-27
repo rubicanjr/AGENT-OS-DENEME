@@ -22,7 +22,7 @@ Duzeltme turu YOK (sonraki karar); Kabul/Ret kurali DEGISMEZ.
 `denetle(ozet, sha)` -> `{durum, toplam, eslesen, hatali: [{sira, neden}]}`; istisna sizdirmaz (on inceleme A2-T1).
 - `durum`: `denetlendi` | `kanit_yok` (hic KANIT satiri yok) | `kaynak_yok` (commit yerel depoda yok) | `okunamadi` (git hatasi, eksik nesne, zaman asimi) | `sinir_asildi` (40'tan cok satir; git hic kosmaz). `denetlendi` disinda `toplam=eslesen=0`, `hatali` bos.
 - `neden` kapali liste: `bicim`, `yol`, `dosya_yok`, `satir_yok`, `alinti_farkli`, `alinti_kisa`, `dosya_buyuk`, `tekrar`.
-- `KANIT:` ile baslayan (madde isareti ya da girinti olsa da) ama bicime uymayan satir atlanmaz, `bicim` hatasi sayilir. Ayni yol:satir ikinci kez gelirse `tekrar`: sayiyi sisirmez (A1-T6).
+- `KANIT:` ile baslayan (onunde girinti, liste isareti ya da numarasi, `>`, vurgu isareti olsa da) ama bicime uymayan satir atlanmaz, `bicim` hatasi sayilir. Ayni yol:satir ikinci kez gelirse `tekrar`: sayiyi sisirmez (A1-T6).
 - Yanitta yol, alinti, git hata metni ya da dosya icerigi YOK; yalniz sira ve kapali neden (A1-T3).
 - `sha` tam 40 kucuk harf hex degilse git hic kosmaz (A1-T1).
 - Okuma yalniz git nesnesinden: arguman listesi, kabuk yok, calisma agaci okunmaz. `git ls-tree -l --full-tree` tek cagrida kip, boyut ve nesne kimligini verir; icerik yalniz o kimlikten okunur, yol ikinci kez cozulmez (A1-T2). Yalniz 100644/100755; en cok 1 MB, boyut okumadan ONCE bilinir (A1-T4).

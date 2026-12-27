@@ -107,6 +107,12 @@ class KanitTests(unittest.TestCase):
                       "KANIT: tools/x.py:\u0662 | return a + b  # iki", "KANIT: tools/x.py:2 | " + "x" * 1001):
             self.assertEqual(self.neden(satir), "bicim", satir[:50])
 
+    def test_k27_onekli_satir_dusmez(self):
+        for onek in ("+ ", "1. ", "12) ", "a) ", "> ", "**", "`", "- [ ] ", "\u2022 ", "## ", "| ", "\t1. "):
+            r = self.d(DOGRU, onek + "KANIT: yok.md:1 | uydurma bir alinti")
+            self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), onek)
+        self.assertEqual(self.neden("**KANIT**: tools/x.py:2 | return a + b"), "bicim")
+
     def test_k9_k17_satir_siniri(self):
         coklu = ["KANIT: tools/x.py:%d | return a + b  # iki" % n for n in range(1, 41)]
         r = self.d(*coklu)
