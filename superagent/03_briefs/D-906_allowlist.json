@@ -1,0 +1,30 @@
+{
+ "decision": "D-906",
+ "unfrozen": [
+  ".github/workflows/kabul_olcum.yml",
+  "scripts/sabah_kabul.ps1",
+  "scripts/office_verifier_d906.ps1",
+  "superagent/03_briefs/D-906_BRIEF.md",
+  "superagent/03_briefs/D-906_allowlist.json"
+ ],
+ "unfreeze_scope": {
+  ".github/workflows/kabul_olcum.yml": "D-906 deneme olcumu",
+  "scripts/sabah_kabul.ps1": "D-906 deneme olcumu",
+  "scripts/office_verifier_d906.ps1": "D-906 deneme olcumu",
+  "superagent/03_briefs/D-906_BRIEF.md": "D-906 deneme olcumu",
+  "superagent/03_briefs/D-906_allowlist.json": "D-906 deneme olcumu"
+ },
+ "limits": {
+  ".github/workflows/kabul_olcum.yml": 60,
+  "scripts/sabah_kabul.ps1": 110,
+  "scripts/office_verifier_d906.ps1": 135,
+  "superagent/03_briefs/D-906_BRIEF.md": 20,
+  "superagent/03_briefs/D-906_allowlist.json": 40
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "office_pilot"
+ ]
+}
