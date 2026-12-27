@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WF = ".github/workflows/verify.yml"
-SHA, H, X = "a" * 40, "b" * 40, "c" * 40
+SHA, H, X, P, T = "a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40
 UC = ("gate", "ubuntu", "windows")
 # Fonksiyon PATH'teki gh'den once gelir: test hicbir kosulda gercek gh'yi cagirmaz.
 GH = r'''
@@ -17,6 +17,7 @@ gh() {
   local f; case "$u" in
     */commits/$SHA/pulls*) f=sha_pr ;; */commits/*/pulls*) f=head_pr ;; */workflows/verify.yml/runs*) f=kosu ;;
     */actions/runs/*/jobs*) f="is_$(printf '%s' "$u" | sed 's|.*/runs/\([0-9]*\)/.*|\1|')" ;;
+    */commits/$SHA) f=commit ;; */git/trees/$SHA:.github) f=agac_yeni ;; */git/trees/*:.github) f=agac_eski ;;
     */git/ref/heads/stable) [ -e stable ]; return ;; *) return 9 ;; esac
   [ -e "$f" ] || return 1
   jq -r "$q" < "$f" | tr -d '\r'
@@ -50,6 +51,10 @@ def isler(head=H, **sonuc):
     return {"jobs": [{"name": a, "conclusion": sonuc.get(a, "success"), "head_sha": head} for a in UC if sonuc.get(a) != "yok"]}
 
 
+def birlesim(*ebeveyn):
+    return {"parents": [{"sha": s} for s in ebeveyn or (P, H)]}
+
+
 class PromoteTests(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="_promote_tmp_", dir=str(ROOT)))
@@ -65,7 +70,8 @@ class PromoteTests(unittest.TestCase):
     def terfi(self, stable=True, **veri):
         """Yazma satirlarini dondurur; [] = `stable` yazilmadi (o zaman cikis kodu da != 0 olmali)."""
         for f in self.d.iterdir(): f.unlink()
-        v = dict({"sha_pr": [pr()], "head_pr": [pr()], "kosu": {"workflow_runs": [kosu(7)]}, "is_7": isler()}, **veri)
+        v = dict({"sha_pr": [pr()], "head_pr": [pr()], "kosu": {"workflow_runs": [kosu(7)]}, "is_7": isler(),
+                  "commit": birlesim(), "agac_eski": {"sha": T}, "agac_yeni": {"sha": T}}, **veri)
         for ad, icerik in v.items():
             if icerik is not None:
                 (self.d / ad).write_text(icerik if isinstance(icerik, str) else json.dumps(icerik), encoding="utf-8")
@@ -109,7 +115,7 @@ class PromoteTests(unittest.TestCase):
             self.assertEqual(len(self.terfi(kosu=r, is_7=isler(gate="failure"), is_10=isler())), 1)
 
     def test_p6_api_hatasi_ya_da_bozuk_yanit(self):
-        for ad in ("sha_pr", "head_pr", "kosu", "is_7"):
+        for ad in ("sha_pr", "head_pr", "kosu", "is_7", "commit", "agac_eski", "agac_yeni"):
             for bozuk in (None, "", "{", "null", "[]", "{}"):
                 self.red(**{ad: bozuk})
 
@@ -122,6 +128,23 @@ class PromoteTests(unittest.TestCase):
 
     def test_p8_yazma_hatasi_kirmizi(self):
         self.assertEqual(len(self.terfi(yazma_hatasi="")), 1)
+
+    def test_p9_is_akisi_degisen_pr(self):
+        self.red(agac_yeni={"sha": X})
+        self.red(agac_eski={"sha": "null"}, agac_yeni={"sha": "null"})
+        self.terfi()
+        self.assertIn("git/trees/%s:.github" % P, (self.d / "okuma.txt").read_text(encoding="utf-8"))  # merge oncesi master
+
+    def test_p10_merge_commit_degil(self):
+        for e in ((P,), (H, P), (P, X), (P, H, X), ("kisa", H)):
+            self.red(commit=birlesim(*e))
+
+    def test_p11_sayfa_dolu(self):
+        self.red(sha_pr=[pr()] + [pr(X, merged=None)] * 99)
+        self.red(head_pr=[pr()] + [pr(X, merged=None)] * 99)
+        self.red(kosu={"workflow_runs": [kosu(7)] + [kosu(1)] * 99})
+        cok = isler(); cok["jobs"] += [{"name": "baska", "conclusion": "success", "head_sha": H}] * 97
+        self.red(is_7=cok)
 
     def test_k1_kapi_kodu_yalniz_master(self):
         def git(*a):

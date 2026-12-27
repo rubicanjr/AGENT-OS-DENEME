@@ -9,26 +9,27 @@ FULL_SECURE ön incelemesi (A1, A2) `D-284_PRE_REVIEW.md` içindedir. `gate` ve 
 | Yer | Önce | Sonra |
 |---|---|---|
 | `gate` | `master`'da kapı kodu yoksa base dalındaki, o da yoksa PR'daki kopya koşuyordu | Yalnız `origin/master`; okunamazsa iş kırmızı |
-| `promote` | PR head'inde `gate`/`ubuntu`/`windows` adlı yeşil check arıyordu | Tek PR, en yeni `verify.yml` `pull_request` koşusu ve o koşunun üç işi |
+| `promote` | PR head'inde `gate`/`ubuntu`/`windows` adlı yeşil check arıyordu | Tek PR, en yeni `verify.yml` `pull_request` koşusu ve o koşunun üç işi; `.github` altını değiştiren PR'da otomatik terfi yok; commit, PR head'ini ikinci ebeveyn olarak taşıyan merge commit'i olmalı |
 | allowlist `limits` | Kapı okumuyordu; boş bırakılırsa satır ölçümü atlanıyordu | Boş olmayan nesne, pozitif tam sayı, head'de var olan yol, çift anahtar yok, değişen her dosya kapsanır |
 
 `limits` kapsamı dışında kalan yalnız `.md` dosyaları ve kapanış yollarıdır.
 
 ## Testler (Linux)
 - `scripts/ci_gate.py --self-test`: 110/110 (yeni: L1-L8). Mevcut testlerin beklentisi değişmedi; ortak test verisine geçerli `limits` eklendi.
-- `tools/test_promote.py --self-test`: 9/9 (P1-P8, K1). `verify.yml`'deki gerçek betik, gerçek `jq` ve `git` ile koşar; `gh` sahtedir.
+- `tools/test_promote.py --self-test`: 12/12 (P1-P11, K1). `verify.yml`'deki gerçek betik, gerçek `jq` ve `git` ile koşar; `gh` sahtedir.
 - `limits` mutasyonu: koşullar tek tek bozuldu, 10/10 yakalandı. İlk koşuda `.md` istisnası yakalanmamıştı; L8 bunun için eklendi.
-- `gate` ve `promote` mutasyonu: 24 koşuldan 19'u testle yakalanır. Kalan 5'i yedek kontroldür (dört `gh` hata çıkışı ve koşu numarası biçimi): kaldırılınca sonraki kontrol yine `stable`'ı yazdırmaz, bu yüzden sonuç değişmez.
+- `gate` ve `promote` mutasyonu: 24 koşuldan 19'u testle yakalanır. Kalan 5'i yedek kontroldür (dört `gh` hata çıkışı ve koşu numarası biçimi): kaldırılınca sonraki kontrol yine `stable`'ı yazdırmaz, bu yüzden sonuç değişmez. Sonradan eklenen koşullarda (P9-P11) 10 mutasyonun 10'u yakalandı.
 
 ## Kural değişikliğinin yan etkisi
 Allowlist `limits` içine henüz var olmayan dosya yazılamaz. Bu yüzden inceleme dosyaları (`D-NNN_INDEPENDENT_REVIEW.md`, `D-NNN-review.json`) `limits`'e konmaz; `unfrozen`'da durur. Eski kapalı kararların allowlist'leri etkilenmez.
 
 ## Açık kalanlar
-- `gate_job_spoof`: PR kendi `verify.yml`'ini değiştirip sahte yeşil iş üretebilir. Koruma, korunan yol incelemesi ve operatör kararıdır.
+- `gate_job_spoof`: PR kendi `verify.yml`'ini değiştirip sahte yeşil iş üretebilir. İlk incelemenin 1. parçası (head `4874eb3`, tamamlanmadı: 1/4 parça) bunu yüksek yazdı. Bunun üzerine `.github` değiştiren PR'ın merge'de kendiliğinden `stable`'a geçmesi durduruldu. Açık **tam kapanmadı**: kötü niyetli iş akışı bir kez `master`'a girerse sonraki koşuları o belirler. Koruma, korunan yol incelemesi ve operatör kararıdır; tam çözüm ayrı `agentos-gate` uygulamasıdır.
+- Bu PR `.github` değiştirdiği için içeriği `stable`'a ancak bir sonraki uygun merge ile gider. LIMIT SUPERSESSION: `verify.yml` 115->122.
 - `review_provenance`: inceleme kaydının kaynağı makineyle kanıtlanmaz.
 - `limit_ust_siniri`: PR kendi limitini yüksek yazabilir ya da kodu `.md` adıyla ekleyebilir.
 - Art arda iki merge'de ilk `promote` iptal olabilir; `stable` sonraki merge'e kadar geride kalır.
-- 100'den fazla API satırı denenmedi.
+- 100 satıra dolan API yanıtı reddedilir (sahte `gh` ile ölçüldü); gerçek sayfalama denenmedi.
 - Yeni kapı kuralları ancak merge'den sonra etkilidir.
 
 ## TRAP raporu

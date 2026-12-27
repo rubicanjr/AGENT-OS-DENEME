@@ -89,16 +89,23 @@ jobs:
           set -eu
           # Hata/bos deger = terfi YOK (fail-closed): her kosul "saglanmiyorsa cik" bicimindedir.
           dur() { echo "stable ILERLETILMEDI: $1"; exit 1; }
-          H=$(gh api "repos/$REPO/commits/$SHA/pulls?per_page=100" --jq '[.[] | select(.merged_at != null and .base.ref == "master")] | if length == 1 then .[0].head.sha else "" end') || dur "PR listesi okunamadi"
+          H=$(gh api "repos/$REPO/commits/$SHA/pulls?per_page=100" --jq 'if length > 99 then "" else . end | [.[] | select(.merged_at != null and .base.ref == "master")] | if length == 1 then .[0].head.sha else "" end') || dur "PR listesi okunamadi"
           printf '%s' "$H" | grep -Eqx '[0-9a-f]{40}' || dur "$SHA master'a merge edilmis TEK bir PR'a ait degil (dogrudan push ya da belirsiz)"
           # Check adi kanit degildir (baska workflow ayni adi uretebilir): sonuc, bu head'in EN YENI verify.yml PR kosusundan okunur.
           # Ayni head birden cok PR'da ise kosunun hangi PR'a ait oldugu belirsizdir -> terfi YOK.
-          N=$(gh api "repos/$REPO/commits/$H/pulls?per_page=100" --jq "[.[] | select(.head.sha == \"$H\")] | length") || dur "head PR listesi okunamadi"
+          N=$(gh api "repos/$REPO/commits/$H/pulls?per_page=100" --jq "if length > 99 then 0 else [.[] | select(.head.sha == \"$H\")] | length end") || dur "head PR listesi okunamadi"
           [ "$N" = 1 ] || dur "PR head $H tek bir PR'a ait degil (olculen=${N:-?})"
-          RUN=$(gh api "repos/$REPO/actions/workflows/verify.yml/runs?head_sha=$H&event=pull_request&per_page=100" --jq "[.workflow_runs[] | select(.path == \".github/workflows/verify.yml\" and .event == \"pull_request\" and .head_sha == \"$H\")] | max_by(.id) | if .status == \"completed\" then .id else \"\" end") || dur "verify kosulari okunamadi"
+          RUN=$(gh api "repos/$REPO/actions/workflows/verify.yml/runs?head_sha=$H&event=pull_request&per_page=100" --jq "if (.workflow_runs | length) > 99 then \"\" else [.workflow_runs[] | select(.path == \".github/workflows/verify.yml\" and .event == \"pull_request\" and .head_sha == \"$H\")] | max_by(.id) | if .status == \"completed\" then .id else \"\" end end") || dur "verify kosulari okunamadi"
           printf '%s' "$RUN" | grep -Eqx '[0-9]+' || dur "PR head $H icin bitmis en yeni verify kosusu yok"
-          OK=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq "[.jobs[] | select(.head_sha == \"$H\" and (.name == \"gate\" or .name == \"ubuntu\" or .name == \"windows\"))] | if length == 3 and all(.[]; .conclusion == \"success\") then ([.[].name] | unique | length) else 0 end") || dur "kosu isleri okunamadi"
+          OK=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq "if (.jobs | length) > 99 then 0 else [.jobs[] | select(.head_sha == \"$H\" and (.name == \"gate\" or .name == \"ubuntu\" or .name == \"windows\"))] | if length == 3 and all(.[]; .conclusion == \"success\") then ([.[].name] | unique | length) else 0 end end") || dur "kosu isleri okunamadi"
           [ "$OK" = 3 ] || dur "kosu $RUN icinde gate/ubuntu/windows islerinin ucu de success degil (olculen=${OK:-?})"
+          # Is akisini degistiren PR kendi sahte yesilini uretebilir -> otomatik terfi YOK. Karsilastirma ilk ebeveynle (merge oncesi master).
+          P=$(gh api "repos/$REPO/commits/$SHA" --jq "if (.parents | length) == 2 and .parents[1].sha == \"$H\" then .parents[0].sha else \"\" end") || dur "merge commit'i okunamadi"
+          printf '%s' "$P" | grep -Eqx '[0-9a-f]{40}' || dur "$SHA, PR head $H'nin merge commit'i degil (squash/rebase)"
+          W1=$(gh api "repos/$REPO/git/trees/$P:.github" --jq .sha) || dur "onceki .github agaci okunamadi"
+          W2=$(gh api "repos/$REPO/git/trees/$SHA:.github" --jq .sha) || dur "yeni .github agaci okunamadi"
+          printf '%s' "$W1" | grep -Eqx '[0-9a-f]{40}' || dur "onceki .github agaci gecersiz"
+          [ "$W1" = "$W2" ] || dur "PR .github altini degistiriyor; kendi CI kaniti yetmez, stable elle ya da sonraki merge ile ilerler"
           if gh api "repos/$REPO/git/ref/heads/stable" > /dev/null 2>&1; then
             gh api -X PATCH "repos/$REPO/git/refs/heads/stable" -f sha="$SHA" -F force=false > /dev/null
           else
