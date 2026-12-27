@@ -564,7 +564,11 @@ with p.locked(create=True) as (h, _):
         ret_ = ["", "\n", "h", "evet", "EE", "E E", "\u0415", "?E", None, EOFError(), OSError(), ValueError(), KeyboardInterrupt()]
         t("O2 bos / h / evet / benzer harf / sure doldu / EOF / Ctrl+C / okuma hatasi -> ret", [sor(x) for x in ret_] == [False] * len(ret_))
         t("O3 giris ya da cikis konsol degil / giris yok -> okumadan ret", [sor("E", a, b) for a, b in ((False, True), (True, False), (None, True))] == [False] * 3)
-        def hal(w): return [g(w, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/ofis/onceki"), g(w, "rev-parse", "HEAD"), g(w, "status", "--porcelain")]
+        def hal(w):
+            """Refler, HEAD ve agac. `g` degil urunun `git`i: satir sonu ayari farkli okunursa Windows'ta temiz agac bazen kirli gorunur."""
+            o = [git(w, *x) for x in (("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/ofis/onceki"), ("rev-parse", "HEAD"), ("status", "--porcelain"))]
+            if any(rc for rc, _ in o): raise RuntimeError("durum okunamadi")
+            return o
         up, w = kur("o1"); once = g(w, "rev-parse", "HEAD"); yeni = ilerlet(up); a = hal(w); log = []
         o2 = guncelle(w, out=log.append, onay=lambda: False) == 0 and hal(w) == a and "KURULMADI" in log[-1] and "agentos.guncelleme off" in log[-1]
         t("O2b onay yok -> cikis 0, HEAD / ref / agac ayni, KURULMADI yazilir; ekranda 40 haneli surum", o2 and "  kurulacak surum: " + yeni in log and not any("DIKKAT" in l for l in log))
