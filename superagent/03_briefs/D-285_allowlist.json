@@ -59,9 +59,9 @@
   "* (unfrozen disindaki tum yollar)"
  ],
  "tests": [
-  "python3 tools/test_pilot_kanit.py --self-test",
-  "python3 tools/test_pilot_genel.py --self-test",
-  "python3 tools/test_pilot_inceleme.py --self-test",
-  "node scripts/office3d_d285_test.mjs"
+  "test_pilot_genel",
+  "test_pilot_inceleme",
+  "test_pilot_kanit",
+  "journal_sha_unchanged"
  ]
 }
