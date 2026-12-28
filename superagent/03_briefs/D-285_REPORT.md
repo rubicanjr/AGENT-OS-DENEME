@@ -4,13 +4,14 @@
 Kod ve cevrimdisi testler Linux'ta tamam. Bagimsiz KOD incelemesi, Windows, GitHub CI ve gercek Ofis gorevi: OLCULMEDI. B1/B2 puani degismedi.
 
 ## Olcum (Linux, 2026-12-27)
-- `test_pilot_kanit` 29, `office3d_d285_test` 47: hepsi gecti (2026-12-28).
+- `test_pilot_kanit` 31, `office3d_d285_test` 47: hepsi gecti (2026-12-28).
 - `8601fe3` bagimsiz incelemesi: yuksek 1, orta 4, dusuk 12. O-2 ve O-3 once kirmizi testle dogrulandi (ekran 32/39; K28 FAIL), sonra duzeltildi. O-1: K29 ekran testini dogrulayici kapsamina aldi. O-4: verifier'in D-139 kopyasi oldugunu kapi zaten bayt olarak olcer. D-4 (40 siniri), D-10, D-11, D-12 duzeltildi.
 - K30 (dis gorus X-01): ayni satira dogru+yanlis alinti 1/2, yanlis+dogru 0/2 veriyordu; once kirmizi olculdu, simdi iki sirada da 0/2 `celiski`. TEST BEKLENTISI DEGISTI: K14/K20 eski (hatali) davranisi bekliyordu; ayni girdide artik 1 yerine 0 eslesme ister, yani daha siki.
 - `628c8fe` incelemesinin ara bulgulari (P1-1 toplam boyut, P1-2 satir ortasi, P1-3 U+FFFD, P1-5 protokol, P3-1 ekran testi): K31-K33 ve `GIT_ALLOW_PROTOCOL=none` ile kapatildi. P1-4, P1-6, P3-3, P3-4 dusuk, ACIK.
 - `628c8fe` incelemelerinin SONU: imzasiz butunlesik inceleme yuksek 4, orta 9, dusuk 11 ("merge etme"); GitHub'da imzalanan parcali inceleme yuksek 0, orta 5, dusuk 18. Kotu sonuc gecerlidir, HIGH=0 ILAN EDILMEDI.
 - Imzali O-1: kismi denetimde Kabul penceresi uyarmiyordu. E8-E11 once kirmizi (40/47), sonra duzeltildi. Yeni kosulun 6 bozma denemesinin 6'si yakalandi.
 - Imzali O-2 (gosterilen denetim sonucu karar kaydina girmiyor) ACIK, [CAPABILITY_GAP: kanit_karar_kaydi]: kapanis semasi anahtar kumesini TAM ister (`validate_review_close`); yeni alan yazilirsa onceki surum gunlugun tamamini reddeder, surum geri alma bozulur. Ayri karar ve gecis plani gerekir.
+- Otomatik PR taramasi (Devin Review, bagimsiz inceleme SAYILMAZ) `a4c9f4d`: tablo hucresinden yanlis uyari ve kisa alintida kacan celiski. K34/K35 once kirmizi, sonra duzeltildi.
 - P4-2: bos `tests` listesini kapi zaten reddeder (D-235 G-7); listeyi PR'in secmesi ACIK.
 - LIMIT DEGISTI: `test_pilot_kanit.py` 310 -> 370 satir (K30-K33). Ekran metni degisti: `sinir_asildi` artik boyutu da kapsar.
 - Y-1 ACIK: kayit ayni PR'da builder tarafindan yazilabilir. Iki dosyayi `unfrozen`'dan cikarmak kapatmaz: kapi kaydi PR icinde ister, `unfrozen` disi yolu ise reddeder. Kapanis D-281'e baglidir; bu kapanmadan uretim PR'i ACILMAZ.

@@ -125,6 +125,15 @@ class KanitTests(unittest.TestCase):
             r = self.d(DOGRU, satir)
             self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), satir)
 
+    def test_k34_tablo_hucresi_alinti_sayilmaz(self):
+        r = self.d(DOGRU, "| Durum | Kan\u0131t: evet | tools/x.py:2 | tamam |", "a Kan\u0131t: evet | tools/x.py:2 | tamam")
+        self.assertEqual((r["toplam"], r["eslesen"]), (1, 1))
+        r = self.d(DOGRU, "Durum Kan\u0131t: evet | KANIT: yok.md:1 | uydurma bir alinti")
+        self.assertEqual((r["toplam"], r["hatali"]), (2, [{"sira": 2, "neden": "bicim"}]))
+        bas = time.monotonic()
+        self.assertFalse(kanit.aday_mi("x a" + "KANIT:" * 60000 + "|"))
+        self.assertLess(time.monotonic() - bas, 5)  # karesel taramada onlarca saniye
+
     def test_k32_toplam_boyut_siniri(self):
         oidler = [g(self.kok, "hash-object", "-w", "--stdin", girdi=(b"%07d\n" % n) * 115000) for n in range(10)]
         agac = g(self.kok, "mktree", girdi="".join("100644 blob %s\tb%d.txt\n" % (o, n) for n, o in enumerate(oidler)).encode())
@@ -201,6 +210,15 @@ class KanitTests(unittest.TestCase):
             self.assertEqual((r["toplam"], r["eslesen"], [h["neden"] for h in r["hatali"]]), (len(satirlar), 0, ["celiski"] * len(satirlar)))
         r = self.d(yanlis, "KANIT: tools/x.py:1 | def topla(a, b)", DOGRU)
         self.assertEqual((r["eslesen"], r["hatali"]), (1, [{"sira": 1, "neden": "celiski"}, {"sira": 3, "neden": "celiski"}]))
+
+    def test_k35_kisa_alinti_celiskisi(self):
+        kisa = "KANIT: tools/x.py:2 | "
+        for satirlar in ([DOGRU, kisa + "a - b"], [kisa + "a - b", DOGRU]):
+            r = self.d(*satirlar)
+            self.assertEqual((r["eslesen"], [h["neden"] for h in r["hatali"]]), (0, ["celiski"] * 2))
+        for sira, satirlar in ((2, [DOGRU, kisa + "a + b"]), (1, [kisa + "a + b", DOGRU])):
+            r = self.d(*satirlar)
+            self.assertEqual((r["eslesen"], r["hatali"]), (1, [{"sira": sira, "neden": "alinti_kisa"}]))
 
     def test_k17_gecersiz_sha(self):
         with patch.object(kanit.subprocess, "run", side_effect=AssertionError):

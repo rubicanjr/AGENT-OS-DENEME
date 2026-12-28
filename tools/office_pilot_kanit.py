@@ -75,8 +75,18 @@ def icerik(kok, bitis, kimlikler):
 
 def aday_mi(satir):
     satir = unicodedata.normalize("NFKC", satir).lstrip()
-    b = BELIRTEC.search(satir)
-    return bool(ADAY.match(satir) or b and KONUM.search(satir, b.end()))  # satir ortasinda yalniz alinti bicimli olan; duz cumle sayilmaz
+    # satir ortasinda yalniz alinti bicimli olan; duz cumle ve baska tablo hucresindeki konum sayilmaz
+    if ADAY.match(satir):
+        return True
+    son = 0
+    for b in BELIRTEC.finditer(satir):
+        if b.end() >= son:  # ayni hucre bir kez taranir: sure dogrusal kalir
+            son = satir.find("|", b.end()) + 1
+            if not son:
+                break
+            if KONUM.search(satir, b.end(), son):
+                return True
+    return False
 
 
 def ayikla(satir):
@@ -87,8 +97,6 @@ def ayikla(satir):
     yol, no, alinti = m[1], int(m[2]), m[3].strip()
     if not yol_uygun(yol):
         return "yol"
-    if len("".join(alinti.split())) < ASGARI_ALINTI:
-        return "alinti_kisa"
     return yol, no, alinti
 
 
@@ -101,7 +109,9 @@ def karsilastir(oge, dosya, metin):
         return "dosya_buyuk"
     if not 1 <= no <= len(metin[kimlik]):
         return "satir_yok"
-    return None if alinti in metin[kimlik][no - 1].decode("utf8", "replace") else "alinti_farkli"
+    if alinti not in metin[kimlik][no - 1].decode("utf8", "replace"):
+        return "alinti_farkli"
+    return "alinti_kisa" if len("".join(alinti.split())) < ASGARI_ALINTI else None
 
 
 def olc(ozet, sha, kok):
@@ -128,15 +138,15 @@ def olc(ozet, sha, kok):
     yerler = {}
     for oge, neden in zip(ogeler, nedenler):
         if isinstance(oge, tuple):
-            yerler.setdefault(oge[:2], set()).add(neden is None)
+            yerler.setdefault(oge[:2], set()).add(neden in (None, "alinti_kisa"))
     hatali, gorulen = [], set()
     for sira, (oge, neden) in enumerate(zip(ogeler, nedenler), 1):
         if isinstance(oge, tuple):
             if len(yerler[oge[:2]]) == 2:  # ayni satira biri dogru biri yanlis alinti: sonuc siraya bagli olmasin, hicbiri sayilmaz
                 neden = "celiski"
-            elif oge[:2] in gorulen:
-                neden = "tekrar"
-            gorulen.add(oge[:2])
+            elif neden != "alinti_kisa":
+                neden = "tekrar" if oge[:2] in gorulen else neden
+                gorulen.add(oge[:2])
         if neden:
             hatali.append({"sira": sira, "neden": neden})
     return "denetlendi", len(adaylar), hatali
