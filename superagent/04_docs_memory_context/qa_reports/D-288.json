@@ -1,0 +1,17 @@
+{
+ "decision": "D-288",
+ "builder": "devin",
+ "builder_model": "devin",
+ "kriterler": {
+  "brief_uyumu": 5,
+  "test_kapsami": 3,
+  "fail_closed": 5,
+  "olcum_durustlugu": 5,
+  "limit_pay": 5,
+  "dokuman_tutarlilik": 5,
+  "gap_beyani": 5,
+  "trap_raporu": 5
+ },
+ "total": 38,
+ "not": "test_kapsami 3: bagimsiz verify yok, Windows olcumu ve Ofis baglantisi bu kayitta yok."
+}
