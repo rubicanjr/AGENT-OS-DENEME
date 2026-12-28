@@ -119,9 +119,10 @@ class KanitTests(unittest.TestCase):
                 self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), onek + govde)
         for duz in ("- [x] Kan\u0131tlar yeterli: evet", "- [x] Bu kan\u0131t: degil"):
             self.assertEqual(self.d(DOGRU, duz)["toplam"], 1, duz)
-        baslangic = time.monotonic()
-        kanit.aday_mi("[x] " * 5000)
-        self.assertLess(time.monotonic() - baslangic, 1)
+        for parca in ("[x] ", "- ", "  ", "1. ", "KANIT "):
+            baslangic = time.monotonic()
+            kanit.aday_mi(parca * 16000)
+            self.assertLess(time.monotonic() - baslangic, 1, parca)
 
     def test_k28_harf_ve_numara_varyanti_dusmez(self):
         for etiket in ("Kan\u0131t:", "kan\u0131t:", "Kanit:", "kanit:", "KAN\u0130T:", "- Kan\u0131t:", "**Kan\u0131t:**", "KANIT 2:", "Kan\u0131t (2):", "KANIT #2:"):
