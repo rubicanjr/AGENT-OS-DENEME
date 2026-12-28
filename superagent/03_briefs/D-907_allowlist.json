@@ -1,0 +1,33 @@
+{
+ "decision": "D-907",
+ "unfrozen": [
+  "scripts/review_runner.py",
+  "scripts/office_verifier_d907.ps1",
+  "superagent/03_briefs/D-907_BRIEF.md",
+  "superagent/03_briefs/D-907_allowlist.json",
+  "superagent/03_briefs/D-907_REPORT.md",
+  "superagent/03_briefs/D-907_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-907.json",
+  "superagent/04_docs_memory_context/qa_reports/D-907-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "scripts/review_runner.py": "DropAuthRedirect, GITHUB_API, api_bytes; self_test: V13c",
+  "superagent/00_charter/DECISION_LOG.md": "yalniz D-907 kapanis satiri eklenir"
+ },
+ "limits": {
+  "scripts/review_runner.py": 1630,
+  "scripts/office_verifier_d907.ps1": 135,
+  "superagent/03_briefs/D-907_BRIEF.md": 60,
+  "superagent/03_briefs/D-907_allowlist.json": 45,
+  "superagent/03_briefs/D-907_REPORT.md": 50,
+  "superagent/04_docs_memory_context/qa_reports/D-907.json": 20
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "incident_log",
+  "journal_sha_unchanged"
+ ]
+}
