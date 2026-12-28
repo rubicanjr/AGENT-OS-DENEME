@@ -1,0 +1,33 @@
+{
+ "decision": "D-909",
+ "unfrozen": [
+  "scripts/github_app_check.py",
+  "scripts/office_verifier_d909.ps1",
+  "superagent/03_briefs/D-909_BRIEF.md",
+  "superagent/03_briefs/D-909_allowlist.json",
+  "superagent/03_briefs/D-909_REPORT.md",
+  "superagent/03_briefs/D-909_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-909.json",
+  "superagent/04_docs_memory_context/qa_reports/D-909-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "scripts/github_app_check.py": "PATH_RE, NoRedirect, Api, written, patch_all ve write_check'te written cagrisi; redirect_tests, self_test'te cagrisi",
+  "superagent/00_charter/DECISION_LOG.md": "yalniz D-909 kapanis satiri eklenir"
+ },
+ "limits": {
+  "scripts/github_app_check.py": 430,
+  "scripts/office_verifier_d909.ps1": 135,
+  "superagent/03_briefs/D-909_BRIEF.md": 80,
+  "superagent/03_briefs/D-909_allowlist.json": 45,
+  "superagent/03_briefs/D-909_REPORT.md": 50,
+  "superagent/04_docs_memory_context/qa_reports/D-909.json": 20
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "incident_log",
+  "journal_sha_unchanged"
+ ]
+}
