@@ -682,7 +682,8 @@ Operator text:
 {text}
 --->8---
 In the summary, back every finding taken from the repository with its own line, exactly in this form
-(no bullet, one source line per entry, at least 12 non-space characters copied unchanged, at most 40 entries):
+(no bullet, one source line per entry, at least 12 non-space and at most 1000 characters copied
+unchanged, at most 40 entries):
 KANIT: <repo-relative path>:<line number> | <text copied from that line>
 Do not invent evidence; say so plainly when a finding has no source line.
 Return summary (short result report for the operator), files_changed (count of repo files you

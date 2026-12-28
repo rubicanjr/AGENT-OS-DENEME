@@ -1,4 +1,4 @@
-"""D-285 kaynak denetimi testleri (K1-K33). Cevrimdisi: gecici git deposu, saglayici sahte."""
+"""D-285 kaynak denetimi testleri (K1-K36). Cevrimdisi: gecici git deposu, saglayici sahte."""
 import os, re, shutil, subprocess, sys, tempfile, time, unittest
 from hashlib import sha256
 from pathlib import Path
@@ -111,6 +111,17 @@ class KanitTests(unittest.TestCase):
             r = self.d(DOGRU, onek + "KANIT: yok.md:1 | uydurma bir alinti")
             self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), onek)
         self.assertEqual(self.neden("**KANIT**: tools/x.py:2 | return a + b"), "bicim")
+
+    def test_k36_isaretli_liste_ayiricisiz_dusmez(self):
+        for onek in ("- [x] ", "* [X] ", "1. [x] ", "[x] ", "> - [x] "):
+            for govde in ("KANIT: yok.md:1 uydurma bir alinti", "KANIT: yok.md", "Kan\u0131t: yok.md:1 | uydurma bir alinti"):
+                r = self.d(DOGRU, onek + govde)
+                self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), onek + govde)
+        for duz in ("- [x] Kan\u0131tlar yeterli: evet", "- [x] Bu kan\u0131t: degil"):
+            self.assertEqual(self.d(DOGRU, duz)["toplam"], 1, duz)
+        baslangic = time.monotonic()
+        kanit.aday_mi("[x] " * 5000)
+        self.assertLess(time.monotonic() - baslangic, 1)
 
     def test_k28_harf_ve_numara_varyanti_dusmez(self):
         for etiket in ("Kan\u0131t:", "kan\u0131t:", "Kanit:", "kanit:", "KAN\u0130T:", "- Kan\u0131t:", "**Kan\u0131t:**", "KANIT 2:", "Kan\u0131t (2):", "KANIT #2:"):
@@ -342,6 +353,7 @@ class DetayTests(genel.GenelSeritTests):
     def test_k25_istem(self):
         istem = pilot.request_body_genel("GEN-1", "soru", 1, sha="a" * 40)["prompt"]
         self.assertGreater(istem.index("KANIT: <repo-relative path>:<line number> | "), istem.index("--->8---"))
+        self.assertIn("at most %d characters" % 1000, istem)
 
 
 for ad in dir(genel.GenelSeritTests):  # yalniz yardimcilar; genel testleri kendi modulunde kosar

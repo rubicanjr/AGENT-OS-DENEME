@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[0-9a-f]{40}")
-ADAY = re.compile(r"(?:[^\W\d_][.)])?[\W\d_]*KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)  # her onek, harf ve numara varyanti; dusen satir eksik denetimi tam gosterirdi
+ADAY = re.compile(r"(?:[^\W\d_][.)]|[^\w\[]*(?:\d+[.)])?[^\w\[]*\[x\])?[\W\d_]*KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)  # her onek, harf ve numara varyanti; dusen satir eksik denetimi tam gosterirdi
 BELIRTEC = re.compile(r"KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)
 KONUM = re.compile(r":\s*[0-9]{1,7}\s*\\?\|")
 HUCRE = re.compile(r"(?:\\.|[^|\\])*\|?")  # Markdown'da \| hucreyi bitirmez

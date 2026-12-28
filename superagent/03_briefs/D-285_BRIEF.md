@@ -66,6 +66,7 @@ Satir limitleri allowlist'te.
 - K31 satir ortasi, tam genislik, U+FFFD -> `bicim`. K32 toplam 8 MB siniri, icerik okunmadan. K33 ekran testi iki bozuk ekran kopyasinda kirmizi.
 - K30 ayni satira celisen alintilar, iki sirada da 0 eslesme ve `celiski`.
 - K34 baska tablo hucresindeki `yol:satir` KANIT sayilmaz; ayni satirdaki gercek KANIT hucresi sayilir; kacisli `\|` hucreyi bitirmez. K35 kisa alinti da celiskiye girer; dogru ama kisa alinti `alinti_kisa` kalir, siradan bagimsiz.
+- K36 isaretli liste (`- [x] KANIT: yol:1 metin`) ayirici eksik olsa da `bicim` sayilir, dusmez. Istem 1000 karakter ust sinirini yazar (K25).
 - E5 `hatali` alani yok ya da liste degil, `toplam` > 40 -> `denetlenmedi`.
 - E6 hicbir durum "doğru", "geçti", "başarılı", "onay" demez. E7 inceleme kartinda (`GEN-R-`) denetim satiri yok.
 - E8-E11 onay penceresi: sonuc yazilir; Kabul'de tam eslesme disinda (kismi, bozuk, yapilamadi) `DİKKAT: kaynak denetimi tam değil.`; Ret'te uyari yok. E12 inceleme kartinda metin yok.
