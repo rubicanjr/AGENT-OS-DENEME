@@ -130,8 +130,14 @@ class KanitTests(unittest.TestCase):
         self.assertEqual((r["toplam"], r["eslesen"]), (1, 1))
         r = self.d(DOGRU, "Durum Kan\u0131t: evet | KANIT: yok.md:1 | uydurma bir alinti")
         self.assertEqual((r["toplam"], r["hatali"]), (2, [{"sira": 2, "neden": "bicim"}]))
+        for satir in (r"| not | KANIT: a \| b yok.md:1 | uydurma bir alinti |", r"| not | KANIT: yok.md:1 \| uydurma bir alinti |",
+                      r"not KANIT: yok.md:1 \| uydurma bir alinti"):
+            self.assertEqual(self.d(DOGRU, satir)["hatali"], [{"sira": 2, "neden": "bicim"}], satir)
+        for satir in (r"| x | KANIT: evet \| hayir | tools/x.py:2 | tamam |", r"| x | KANIT: C:\\| tools/x.py:2 | tamam |"):
+            self.assertEqual(self.d(DOGRU, satir)["toplam"], 1, satir)
         bas = time.monotonic()
-        self.assertFalse(kanit.aday_mi("x a" + "KANIT:" * 60000 + "|"))
+        for satir in ("KANIT:" * 60000 + "|", "KANIT:" + "\\" * 200001, "KANIT: \\|" * 40000):
+            self.assertFalse(kanit.aday_mi("x a" + satir))
         self.assertLess(time.monotonic() - bas, 5)  # karesel taramada onlarca saniye
 
     def test_k32_toplam_boyut_siniri(self):

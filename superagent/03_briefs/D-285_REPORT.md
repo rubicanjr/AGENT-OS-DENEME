@@ -11,7 +11,7 @@ Kod ve cevrimdisi testler Linux'ta tamam. Bagimsiz KOD incelemesi, Windows, GitH
 - `628c8fe` incelemelerinin SONU: imzasiz butunlesik inceleme yuksek 4, orta 9, dusuk 11 ("merge etme"); GitHub'da imzalanan parcali inceleme yuksek 0, orta 5, dusuk 18. Kotu sonuc gecerlidir, HIGH=0 ILAN EDILMEDI.
 - Imzali O-1: kismi denetimde Kabul penceresi uyarmiyordu. E8-E11 once kirmizi (40/47), sonra duzeltildi. Yeni kosulun 6 bozma denemesinin 6'si yakalandi.
 - Imzali O-2 (gosterilen denetim sonucu karar kaydina girmiyor) ACIK, [CAPABILITY_GAP: kanit_karar_kaydi]: kapanis semasi anahtar kumesini TAM ister (`validate_review_close`); yeni alan yazilirsa onceki surum gunlugun tamamini reddeder, surum geri alma bozulur. Ayri karar ve gecis plani gerekir.
-- Otomatik PR taramasi (Devin Review, bagimsiz inceleme SAYILMAZ) `a4c9f4d`: tablo hucresinden yanlis uyari ve kisa alintida kacan celiski. K34/K35 once kirmizi, sonra duzeltildi.
+- Otomatik PR taramasi (Devin Review, bagimsiz inceleme SAYILMAZ) `a4c9f4d`: tablo hucresinden yanlis uyari ve kisa alintida kacan celiski. K34/K35 once kirmizi, sonra duzeltildi. `e6c7323`: ilk duzeltme kacisli `\|` sonrasindaki bozuk KANIT'i atliyordu (eksik denetim tam gorunurdu); K34 genisletildi, once kirmizi, sonra duzeltildi.
 - P4-2: bos `tests` listesini kapi zaten reddeder (D-235 G-7); listeyi PR'in secmesi ACIK.
 - LIMIT DEGISTI: `test_pilot_kanit.py` 310 -> 370 satir (K30-K33). Ekran metni degisti: `sinir_asildi` artik boyutu da kapsar.
 - Y-1 ACIK: kayit ayni PR'da builder tarafindan yazilabilir. Iki dosyayi `unfrozen`'dan cikarmak kapatmaz: kapi kaydi PR icinde ister, `unfrozen` disi yolu ise reddeder. Kapanis D-281'e baglidir; bu kapanmadan uretim PR'i ACILMAZ.

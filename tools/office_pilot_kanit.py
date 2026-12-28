@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[0-9a-f]{40}")
 ADAY = re.compile(r"(?:[^\W\d_][.)])?[\W\d_]*KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)  # her onek, harf ve numara varyanti; dusen satir eksik denetimi tam gosterirdi
 BELIRTEC = re.compile(r"KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)
-KONUM = re.compile(r":\s*[0-9]{1,7}\s*\|")
+KONUM = re.compile(r":\s*[0-9]{1,7}\s*\\?\|")
+HUCRE = re.compile(r"(?:\\.|[^|\\])*\|?")  # Markdown'da \| hucreyi bitirmez
 SATIR = re.compile(r"KANIT: ([^:|]{1,240}):([0-9]{1,7}) \| (.{1,1000})")
 AZAMI_SATIR, AZAMI_BAYT, AZAMI_TOPLAM, AZAMI_SURE, ASGARI_ALINTI = 40, 1 << 20, 8 << 20, 5.0, 12
 SABIT = ("--no-pager", "--literal-pathspecs", "-c", "protocol.allow=never", "-c", "core.fsmonitor=false")
@@ -81,9 +82,7 @@ def aday_mi(satir):
     son = 0
     for b in BELIRTEC.finditer(satir):
         if b.end() >= son:  # ayni hucre bir kez taranir: sure dogrusal kalir
-            son = satir.find("|", b.end()) + 1
-            if not son:
-                break
+            son = HUCRE.match(satir, b.end()).end()
             if KONUM.search(satir, b.end(), son):
                 return True
     return False
