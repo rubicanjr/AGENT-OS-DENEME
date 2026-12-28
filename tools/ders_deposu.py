@@ -22,8 +22,10 @@ SEMA = ("CREATE TABLE dersler(id TEXT PRIMARY KEY, proje TEXT NOT NULL, kaynak_s
 
 def kat(metin):
     """Yalniz karsilastirma icin: harf boyu, Unicode bicimi, isaret, gorunmez karakter ve bosluk farkini yok sayar."""
-    ayri = ("<super>", "<sub>", "<fraction>")  # acilirsa 2\u00b9\u2070 ile 210 ayni olurdu
-    duz = "".join(c if unicodedata.decomposition(c).startswith(ayri) else unicodedata.normalize("NFKD", c) for c in metin)
+    def ac(c):  # us/alt simge acilirsa 2\u00b9\u2070 ile 210, kesir bosluksuz acilirsa 1\u00bd ile 11\u20442 ayni olurdu
+        tur = unicodedata.decomposition(c)
+        return c if tur.startswith(("<super>", "<sub>")) else " " * tur.startswith("<fraction>") + unicodedata.normalize("NFKD", c)
+    duz = "".join(map(ac, metin))
     duz = unicodedata.normalize("NFD", duz.casefold()).replace("\u0131", "i")
     return " ".join("".join(c for c in duz if unicodedata.category(c) not in ("Mn", "Cf")).split())
 
@@ -159,7 +161,7 @@ def self_test():
         t("B01 curutme ayni metnin baska SHA'li kopyasini da kapsar, yeni SHA ile geri gelmez", k2 == [] and ret(d.ders_ekle, kart(source_sha="c" * 40), den(), M, KN))
         t("B03 gorunmez farkla geri gelmez", all(ret(d.ders_ekle, kart(), den(), m, KN) for m in (M + " ", M.replace(" ", "  "), M.upper(), "\u200b" + M, M.replace("o", "o\u0301"))))
         t("B03 us/alt simge ve kesir sayiyla karismaz; \u00df = SS, tam genislik = dar", kat("2\u00b9\u2070 MiB") != kat("210 MiB") and kat("1\u00bd") != kat("11/2") != kat("11\u20442")
-          and kat("x\u2081") != kat("x1") and kat("Stra\u00dfe") == kat("STRASSE") and kat("\uff21\uff11") == kat("a1"))
+          and kat("\u00bd") == kat("1\u20442") and kat("1\u00bd") == kat("1 1\u20442") and kat("x\u2081") != kat("x1") and kat("Stra\u00dfe") == kat("STRASSE") and kat("\uff21\uff11") == kat("a1"))
         t("B01 baska projenin ayni dersi etkilenmez", len(DersDeposu(y, "o/b").getir(Q)) == 1
           and DersDeposu(y, "o/b").ders_ekle(kart(source_sha="c" * 40), den(), M, KN))
         gizli = ["GITHUB_" + "TOKEN=Zz9kedi123", "DB_" + "PASSWORD: Zz9kedi123", '{"pass' + 'word": "Zz9kedi123"}', "sk-" + "proj-Zz9kedi123", "github_" + "pat_Zz9kedi123",

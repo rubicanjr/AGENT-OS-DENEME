@@ -28,7 +28,7 @@ Ofis istemine baglama, istek butcesi, bozuk DB'de derssiz devam (ikinci dilim, D
 - Gizli deger ve telefon kalibi bilerek genistir: `disk-kullanimi`, `actions/checkout@v4.1.0`, `token: sayisi`, 10-15 haneli kosu kimligi RET edilir. Yalniz ISO tarih-saat ayrilir.
 - Denetim sozlugu gorev, SHA ve kanit satiri tasimaz: baska kartin denetimi ya da denetlenmemis `kanit` metni burada fark edilemez. Ikinci dilimin on sarti.
 - Ilgililik yazima bagli: Turkce ekler (`yedek`/`yedekleme`) ve 4 harften kisa adlar (`CI`, `PR`) dersi kacirir; yaygin sozcuk listesi sabit ve kisadir.
-- 0 bayta dusmus DB yeni sayilir ve curutme kaydi kaybolur; cagiran dosyanin varligini izlemeli. Farkli sozcuklerle yazilmis curutulmus ders taninmaz. Suresi dolmus ders yenilenmez.
+- 0 bayta dusmus DB yeni sayilir ve curutme kaydi kaybolur; cagiran dosyanin varligini izlemeli. Farkli sozcuklerle yazilmis curutulmus ders taninmaz. Suresi dolmus ders yenilenmez. Curutme karsilastirmasi bilincli genistir: `Maße`/`Masse`, `kâr`/`kar` ayni sayilir; birini curutmek digerini de eler (yanlis dersin donmesindense fazladan eleme).
 - Tasarimdan sapma: BM25 esigi (`MIN_SCORE`) yerine en az 2 ortak, en az 4 harfli sozcuk. Olcum: tek dersli depoda `MIN_SCORE` hic gecilmiyor. Bu esik on incelemede YOKTU.
 
 Kirma testi (T-288, ayri Devin oturumu; bagimsiz inceleme SAYILMAZ), taban `3d28933`: B01, B02, B03, B06, B07, B09, B11 kapandi (ayni adli testler); B04, B12 kismen; B05, B08, B10 yukarida acik sinir.
