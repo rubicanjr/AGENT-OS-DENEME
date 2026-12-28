@@ -5,6 +5,7 @@ import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 APP_RE = re.compile(r"^[0-9]+$")
+PATH_RE = re.compile(r"/[A-Za-z0-9/_.?=&-]*")
 CHECK_NAME = "agentos-gate"
 API_VERSION = "2022-11-28"
 
@@ -31,19 +32,29 @@ def jwt_rs256(app_id, key_pem, now=None, runner=subprocess.run):
     return head + "." + body + "." + b64url(p.stdout)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Yonlendirme izlenmez: anahtar baska adrese gitmesin, POST sessizce GET'e donmesin (D-909)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "yonlendirme reddedildi", headers, fp)
+
+
 class Api:
-    """Kucuk REST istemcisi; testlerde fake ile degistirilir."""
-    def __init__(self, token, host="https://api.github.com"):
-        self.token, self.host = token, host.rstrip("/")
+    """Kucuk REST istemcisi; testlerde fake ile degistirilir. Sunucu sabittir, ortam vekili kullanilmaz."""
+    HOST = "https://api.github.com"
+
+    def __init__(self, token):
+        self.token = token
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
     def request(self, method, path, payload=None, timeout=30):
-        url = path if path.startswith("https://") else self.host + "/" + path.lstrip("/")
+        if not PATH_RE.fullmatch(path) or "//" in path or ".." in path: raise ValueError("github api yolu gecersiz")
+        url, path = self.HOST + path, path.split("?")[0]
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         req = urllib.request.Request(url, data=data, method=method, headers={
             "Accept": "application/vnd.github+json", "Authorization": "Bearer " + self.token,
             "X-GitHub-Api-Version": API_VERSION, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as res:
+            with self.opener.open(req, timeout=timeout) as res:
                 raw = res.read(1024 * 1024)
         except urllib.error.HTTPError as e:
             raise OSError("github api %s %s -> HTTP %d" % (method, path, e.code))
@@ -99,11 +110,19 @@ def own_checks(api, repo, head, app_id):
     return sorted((int(x.get("id") or 0) for x in mine), reverse=True)
 
 
+def written(out, payload):
+    """Yazma yaniti istenen kayit degilse FAIL: bos ya da farkli 200 yaniti basari sayilmaz."""
+    cid = out.get("id") if isinstance(out, dict) else None
+    if type(cid) is not int or cid <= 0 or any(k in out and out[k] != payload[k] for k in ("conclusion", "head_sha")):
+        raise ValueError("check-run yaziminin yaniti dogrulanamadi")
+    return out
+
+
 def patch_all(api, repo, ids, payload):
     """Biri hata verse de kalanlari dener; hata varsa sonunda FAIL."""
     out, errs = {}, []
     for cid in ids:
-        try: out = api.request("PATCH", "/repos/%s/check-runs/%d" % (repo, cid), payload)
+        try: out = written(api.request("PATCH", "/repos/%s/check-runs/%d" % (repo, cid), payload), payload)
         except (OSError, ValueError) as e: errs.append(str(e)[:80])
     if errs: raise ValueError("check-run guncellenemedi (%d/%d): %s" % (len(errs), len(ids), errs[0]))
     return out
@@ -130,7 +149,7 @@ def write_check(result, token, repo, app_id, run_url="", api_cls=Api):
     if ids:
         out = patch_all(api, repo, ids, payload)
         return {"written": True, "action": "updated", "id": out.get("id"), "updated": len(ids), "conclusion": payload["conclusion"]}
-    out = api.request("POST", "/repos/%s/check-runs" % repo, payload)
+    out = written(api.request("POST", "/repos/%s/check-runs" % repo, payload), payload)
     return {"written": True, "action": "created", "id": out.get("id"), "conclusion": payload["conclusion"]}
 
 
@@ -162,6 +181,94 @@ def main(argv=None):
     except (ValueError, OSError) as e:
         print("APP_CHECK_FAIL " + str(e)[:200])
         return 1
+
+
+def redirect_tests(t, result, key):
+    """A20-A27 (D-909): gercek Api ve main(), iki yerel HTTP sunucusu; istek sayilari olculur."""
+    import contextlib, inspect, io, threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    head, repo = result["head_sha"], "/repos/o/r"
+    def serve():
+        class H(BaseHTTPRequestHandler):
+            def handle_any(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.server.log.append((self.command, self.path, self.headers.get("Authorization") or "", body))
+                code, loc, out = self.server.routes.get((self.command, self.path.split("?")[0]), (200, "", {}))
+                raw = json.dumps(out).encode()
+                self.send_response(code)
+                if loc: self.send_header("Location", loc)
+                self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+            do_GET = do_POST = do_PATCH = handle_any
+            def log_message(self, *a): pass
+        srv = HTTPServer(("127.0.0.1", 0), H); srv.log, srv.routes = [], {}
+        srv.url = "http://127.0.0.1:%d" % srv.server_port
+        srv.th = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}); srv.th.start()
+        return srv
+    a, b = serve(), serve()
+    def fails(method, path, payload=None):
+        a.log.clear(); b.log.clear()
+        try: Api("GIZLITOK").request(method, path, payload)
+        except (OSError, ValueError) as e: return str(e)
+        return ""
+    def once(): return (len(a.log), len(b.log)) == (1, 0)
+    flow = {("GET", "/app"): (200, "", {"id": 123}), ("GET", repo + "/installation"): (200, "", {"id": 55}),
+            ("POST", "/app/installations/55/access_tokens"): (200, "", {"token": "KURULUMTOK"}),
+            ("GET", repo + "/pulls/7"): (200, "", {"state": "open", "head": {"sha": head}, "base": {"ref": "master"}}),
+            ("GET", repo + "/commits/%s/check-runs" % head): (200, "", {"total_count": 0, "check_runs": []}),
+            ("POST", repo + "/check-runs"): (201, "", {"id": 9, "conclusion": "success", "head_sha": head})}
+    def run_main(routes=None):
+        a.log.clear(); b.log.clear(); a.routes = {**flow, **(routes or {})}
+        fd, rf = tempfile.mkstemp(prefix="agentos-gate-", suffix=".json"); buf = io.StringIO()
+        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(result, f)
+        os.environ.update(AGENTOS_GATE_APP_ID="123", AGENTOS_GATE_PRIVATE_KEY=key.decode())
+        try:
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf): rc = main(["--result", rf])
+        finally: os.unlink(rf)
+        return rc, buf.getvalue(), [x[2].split(" ")[-1] for x in a.log]
+    old_env, old_host = dict(os.environ), Api.HOST
+    try:
+        for k in [k for k in os.environ if k.lower().endswith("_proxy")]: del os.environ[k]
+        t("A24 sunucu sabit https://api.github.com, disaridan verilemez", old_host == "https://api.github.com"
+          and list(inspect.signature(Api.__init__).parameters) == ["self", "token"])
+        Api.HOST = a.url
+        for name, base in (("A20 baska sunucuya", b), ("A22 ayni sunucuya", a)):
+            res = []
+            for method in ("GET", "POST", "PATCH"):
+                for code in (301, 302, 303, 307, 308):
+                    a.routes = {(method, "/x"): (code, base.url + "/hedef?leak=MARKER", {})}
+                    msg = fails(method, "/x?q=SORGU", None if method == "GET" else {"k": 1})
+                    res.append(once() and msg == "github api %s /x -> HTTP %d" % (method, code))
+            t(name + " yonlendirme (3 yontem x 5 kod): hata, ikinci istek 0, metinde hedef/sorgu/anahtar yok", len(res) == 15 and all(res))
+        a.routes = {("POST", "/x"): (302, "", {})}
+        t("A20b Location'siz 302 hata verir", fails("POST", "/x", {}) == "github api POST /x -> HTTP 302" and once())
+        bad = ("https://x/y", "HTTPS://x/y", "//x/y", "repos/x", "", "/a/../b", "/a%2f..%2fb", "/%2e%2e/b", "/\\x", "/a b", "/a\r\nX: y", "/a\n", "@x/y", "/a@b", "/a#b", "/a//b")
+        t("A23 gecersiz yol istek gonderilmeden reddedilir", all(fails("GET", p) == "github api yolu gecersiz" and not a.log and not b.log for p in bad))
+        a.routes, ok = {(m, "/y"): (200, "", {"m": m}) for m in ("GET", "POST", "PATCH")}, []
+        for m, pl in (("GET", None), ("POST", {"k": 1}), ("PATCH", {"k": 2})):
+            a.log.clear(); got = Api("GIZLITOK").request(m, "/y?a=b&c=1", pl)
+            ok.append(got == {"m": m} and a.log == [(m, "/y?a=b&c=1", "Bearer GIZLITOK", b"" if pl is None else json.dumps(pl, separators=(",", ":")).encode())])
+        t("A25 200 yanitli GET/POST/PATCH yontem, yol, baslik ve govdeyi aynen tasir", all(ok))
+        os.environ["http_proxy"] = b.url; a.log.clear(); b.log.clear()
+        got = Api("GIZLITOK").request("GET", "/y"); del os.environ["http_proxy"]
+        t("A26 ortamdaki vekil kullanilmaz", got == {"m": "GET"} and once())
+        rc, text, toks = run_main()
+        t("A27a main() yonlendirme yokken check yaratir (rc 0)", rc == 0 and '"action": "created"' in text and toks[-1] == "KURULUMTOK" and not b.log)
+        res = []
+        for step in flow:
+            rc, text, toks = run_main(routes={step: (302, b.url + "/hedef?leak=MARKER", {})})
+            res.append(rc == 1 and text.startswith("APP_CHECK_FAIL github api") and "written" not in text and not b.log
+                       and a.log[-1][0] == step[0] and a.log[-1][1].split("?")[0] == step[1]
+                       and not any(x in text for x in ["MARKER", b.url, "KURULUMTOK"] + toks))
+        t("A27b main() alti adimin her birinde 302 -> rc 1, akis orada durur, anahtar/hedef yazilmaz", len(res) == 6 and all(res))
+        res = []
+        for out in ({}, {"id": 0}, {"id": True}, {"id": 9, "conclusion": "failure"}, {"id": 9, "head_sha": "b" * 40}, []):
+            res.append(run_main(routes={("POST", repo + "/check-runs"): (200, "", out)})[:2])
+            row = {"total_count": 1, "check_runs": [{"id": 9, "name": CHECK_NAME, "app": {"id": 123}}]}
+            res.append(run_main(routes={("GET", repo + "/commits/%s/check-runs" % head): (200, "", row), ("PATCH", repo + "/check-runs/9"): (200, "", out)})[:2])
+        t("A27c bos ya da farkli yazma yaniti basari sayilmaz (POST ve PATCH)", len(res) == 12 and all(rc == 1 and "dogrulanamadi" in x and "written" not in x for rc, x in res))
+    finally:
+        Api.HOST = old_host; os.environ.clear(); os.environ.update(old_env)
+        for srv in (a, b): srv.shutdown(); srv.th.join(); srv.server_close()
 
 
 def self_test():
@@ -296,6 +403,7 @@ def self_test():
     jwtv = jwt_rs256("123", key, now=2000000000)
     payload = json.loads(base64.urlsafe_b64decode(jwtv.split(".")[1] + "==").decode())
     t("A16 JWT exp saat kaymasi payiyla now+540", payload.get("exp") == 2000000540)
+    redirect_tests(t, result, key)
     print("SELFTEST %s (%d/%d)" % ("PASS" if ok == total else "FAIL", ok, total))
     return 0 if ok == total else 1
 
