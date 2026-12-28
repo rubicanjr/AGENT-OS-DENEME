@@ -3,13 +3,16 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[0-9a-f]{40}")
 ADAY = re.compile(r"(?:[^\W\d_][.)])?[\W\d_]*KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)  # her onek, harf ve numara varyanti; dusen satir eksik denetimi tam gosterirdi
+BELIRTEC = re.compile(r"KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)
+KONUM = re.compile(r":\s*[0-9]{1,7}\s*\|")
 SATIR = re.compile(r"KANIT: ([^:|]{1,240}):([0-9]{1,7}) \| (.{1,1000})")
-AZAMI_SATIR, AZAMI_BAYT, AZAMI_SURE, ASGARI_ALINTI = 40, 1 << 20, 5.0, 12
+AZAMI_SATIR, AZAMI_BAYT, AZAMI_TOPLAM, AZAMI_SURE, ASGARI_ALINTI = 40, 1 << 20, 8 << 20, 5.0, 12
 SABIT = ("--no-pager", "--literal-pathspecs", "-c", "protocol.allow=never", "-c", "core.fsmonitor=false")
 
 
@@ -19,7 +22,7 @@ class Okunamadi(Exception):
 
 def ortam():
     temiz = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    return dict(temiz, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0")
+    return dict(temiz, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="none", GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0")
 
 
 def git(kok, bitis, *args, girdi=b""):
@@ -70,10 +73,16 @@ def icerik(kok, bitis, kimlikler):
     return sonuc
 
 
+def aday_mi(satir):
+    satir = unicodedata.normalize("NFKC", satir).lstrip()
+    b = BELIRTEC.search(satir)
+    return bool(ADAY.match(satir) or b and KONUM.search(satir, b.end()))  # satir ortasinda yalniz alinti bicimli olan; duz cumle sayilmaz
+
+
 def ayikla(satir):
     """(yol, no, alinti) ya da kapali listeden neden."""
     m = SATIR.fullmatch(satir)
-    if not m:
+    if not m or "\ufffd" in satir:
         return "bicim"
     yol, no, alinti = m[1], int(m[2]), m[3].strip()
     if not yol_uygun(yol):
@@ -96,7 +105,7 @@ def karsilastir(oge, dosya, metin):
 
 
 def olc(ozet, sha, kok):
-    adaylar = [s for s in ozet.split("\n") if ADAY.match(s.lstrip())]
+    adaylar = [s for s in ozet.split("\n") if aday_mi(s)]
     if not adaylar:
         return "kanit_yok", 0, []
     if len(adaylar) > AZAMI_SATIR:
@@ -111,7 +120,10 @@ def olc(ozet, sha, kok):
     ogeler = [ayikla(s) for s in adaylar]
     yollar = sorted({o[0] for o in ogeler if isinstance(o, tuple)})
     dosya = girdiler(kok, bitis, sha, yollar) if yollar else {}
-    metin = icerik(kok, bitis, sorted({k for k, boyut in dosya.values() if boyut <= AZAMI_BAYT}))
+    okunacak = {k: boyut for k, boyut in dosya.values() if boyut <= AZAMI_BAYT}
+    if sum(okunacak.values()) > AZAMI_TOPLAM:
+        return "sinir_asildi", 0, []
+    metin = icerik(kok, bitis, sorted(okunacak))
     nedenler = [karsilastir(o, dosya, metin) if isinstance(o, tuple) else o for o in ogeler]
     yerler = {}
     for oge, neden in zip(ogeler, nedenler):

@@ -421,7 +421,7 @@ async function fetchDetail(card, target) {
 }
 const KANIT_DURUM = { kanit_yok: "yapılamadı: sonuçta kaynak satırı yok",
   kaynak_yok: "yapılamadı: kaynak sürüm bu bilgisayarda yok; Ofis'i kapatıp yeniden açın",
-  okunamadi: "yapılamadı: kaynak okunamadı", sinir_asildi: "yapılmadı: 40'tan çok kaynak satırı var" };
+  okunamadi: "yapılamadı: kaynak okunamadı", sinir_asildi: "yapılmadı: kaynak satırı ya da dosya boyutu sınırı aşıldı" };
 const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edilmedi", dosya_yok: "dosya yok", satir_yok: "satır yok",
   alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş",
   celiski: "aynı satır için çelişen alıntılar" };

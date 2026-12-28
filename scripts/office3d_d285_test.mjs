@@ -52,7 +52,7 @@ await bak("E2 kismi eslesme nedeniyle", { durum: "denetlendi", toplam: 2, eslese
 await bak("E3 kanit yok", { durum: "kanit_yok", toplam: 0, eslesen: 0, hatali: [] }, "yapılamadı: sonuçta kaynak satırı yok");
 await bak("E4a okunamadi", { durum: "okunamadi", toplam: 0, eslesen: 0, hatali: [] }, "yapılamadı: kaynak okunamadı");
 await bak("E4b kaynak surum yok", { durum: "kaynak_yok", toplam: 0, eslesen: 0, hatali: [] }, "yapılamadı: kaynak sürüm bu bilgisayarda yok; Ofis'i kapatıp yeniden açın");
-await bak("E4c sinir asildi", { durum: "sinir_asildi", toplam: 0, eslesen: 0, hatali: [] }, "yapılmadı: 40'tan çok kaynak satırı var");
+await bak("E4c sinir asildi", { durum: "sinir_asildi", toplam: 0, eslesen: 0, hatali: [] }, "yapılmadı: kaynak satırı ya da dosya boyutu sınırı aşıldı");
 const D = (toplam, eslesen, hatali = []) => ({ durum: "denetlendi", toplam, eslesen, hatali });
 const kotu = [undefined, null, {}, [], "denetlendi", { durum: "bilinmeyen" }, { durum: "toString" }, { durum: 5 }, D(1, 2), D(-1, -1), D(1, -1), D(1, -1, [{ sira: 1, neden: "yol" }, { sira: 2, neden: "yol" }]), D(0, 0), D(2, 1),
   D("1", "1"), D(1.5, 1.5), { durum: "denetlendi", toplam: 1, eslesen: 1 , hatali: [{ sira: 1, neden: "yol" }] }, D(2, 1, [{ sira: 2, neden: "<b>x" }]),

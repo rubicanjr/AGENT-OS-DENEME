@@ -4,9 +4,11 @@
 Kod ve cevrimdisi testler Linux'ta tamam. Bagimsiz KOD incelemesi, Windows, GitHub CI ve gercek Ofis gorevi: OLCULMEDI. B1/B2 puani degismedi.
 
 ## Olcum (Linux, 2026-12-27)
-- `test_pilot_kanit` 26, `office3d_d285_test` 39: hepsi gecti (2026-12-28).
+- `test_pilot_kanit` 29, `office3d_d285_test` 39: hepsi gecti (2026-12-28).
 - `8601fe3` bagimsiz incelemesi: yuksek 1, orta 4, dusuk 12. O-2 ve O-3 once kirmizi testle dogrulandi (ekran 32/39; K28 FAIL), sonra duzeltildi. O-1: K29 ekran testini dogrulayici kapsamina aldi. O-4: verifier'in D-139 kopyasi oldugunu kapi zaten bayt olarak olcer. D-4 (40 siniri), D-10, D-11, D-12 duzeltildi.
 - K30 (dis gorus X-01): ayni satira dogru+yanlis alinti 1/2, yanlis+dogru 0/2 veriyordu; once kirmizi olculdu, simdi iki sirada da 0/2 `celiski`. TEST BEKLENTISI DEGISTI: K14/K20 eski (hatali) davranisi bekliyordu; ayni girdide artik 1 yerine 0 eslesme ister, yani daha siki.
+- `628c8fe` incelemesinin ara bulgulari (P1-1 toplam boyut, P1-2 satir ortasi, P1-3 U+FFFD, P1-5 protokol, P3-1 ekran testi): K31-K33 ve `GIT_ALLOW_PROTOCOL=none` ile kapatildi. P1-4, P1-6, P3-3, P3-4 dusuk, ACIK.
+- LIMIT DEGISTI: `test_pilot_kanit.py` 310 -> 370 satir (K30-K33). Ekran metni degisti: `sinir_asildi` artik boyutu da kapsar.
 - Y-1 ACIK: kayit ayni PR'da builder tarafindan yazilabilir. Iki dosyayi `unfrozen`'dan cikarmak kapatmaz: kapi kaydi PR icinde ister, `unfrozen` disi yolu ise reddeder. Kapanis D-281'e baglidir; bu kapanmadan uretim PR'i ACILMAZ.
 - Kalan dusukler (D-1..D-3, D-5..D-9) bilincli acik: davranisi yanlis gostermezler.
 - Ilk kod incelemesi (`c1e73f4`, YARIM: P2 ve P3 bitti, digerleri kosmadi; kayit sayilmaz) sonrasi: K26 `detail`'i bu deponun gercek HEAD'i ve gercek git ile kosar (P3-4/P3-5); ekran aralik disi ya da tekrar eden `sira` gelirse `denetlenmedi` yazar (P2-1). Duzeltme geri alininca yeni testler kirmizi.

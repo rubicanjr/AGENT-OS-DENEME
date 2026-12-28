@@ -20,9 +20,9 @@ Duzeltme turu YOK (sonraki karar); Kabul/Ret kurali DEGISMEZ.
 
 ## SOZLESME
 `denetle(ozet, sha)` -> `{durum, toplam, eslesen, hatali: [{sira, neden}]}`; istisna sizdirmaz (on inceleme A2-T1).
-- `durum`: `denetlendi` | `kanit_yok` (hic KANIT satiri yok) | `kaynak_yok` (commit yerel depoda yok) | `okunamadi` (git hatasi, eksik nesne, zaman asimi) | `sinir_asildi` (40'tan cok satir; git hic kosmaz). `denetlendi` disinda `toplam=eslesen=0`, `hatali` bos.
+- `durum`: `denetlendi` | `kanit_yok` (hic KANIT satiri yok) | `kaynak_yok` (commit yerel depoda yok) | `okunamadi` (git hatasi, eksik nesne, zaman asimi) | `sinir_asildi` (40'tan cok satir: git hic kosmaz; ya da okunacak farkli dosyalarin toplami 8 MB ustu: icerik okunmaz). `denetlendi` disinda `toplam=eslesen=0`, `hatali` bos.
 - `neden` kapali liste: `bicim`, `yol`, `dosya_yok`, `satir_yok`, `alinti_farkli`, `alinti_kisa`, `dosya_buyuk`, `tekrar`, `celiski`.
-- `KANIT:` ile baslayan (onunde girinti, liste isareti ya da numarasi, `>`, vurgu isareti olsa da) ama bicime uymayan satir atlanmaz, `bicim` hatasi sayilir. Ayni yol:satir ikinci kez gelirse `tekrar`: sayiyi sisirmez (A1-T6). Ayni yol:satir icin hem uyan hem uymayan alinti varsa hepsi `celiski`; sira sonucu degistirmez.
+- `KANIT:` ile baslayan (onunde girinti, liste isareti ya da numarasi, `>`, vurgu isareti olsa da) ama bicime uymayan satir atlanmaz, `bicim` hatasi sayilir. Satir ortasindaki `KANIT:` yalniz ardindan `:sayi |` geliyorsa sayilir; tam genislik harf NFKC ile yakalanir. SINIR: baska alfabenin benzer harfi (Kiril) yakalanmaz. Ayni yol:satir ikinci kez gelirse `tekrar`: sayiyi sisirmez (A1-T6). Ayni yol:satir icin hem uyan hem uymayan alinti varsa hepsi `celiski`; sira sonucu degistirmez.
 - Yanitta yol, alinti, git hata metni ya da dosya icerigi YOK; yalniz sira ve kapali neden (A1-T3).
 - `sha` tam 40 kucuk harf hex degilse git hic kosmaz (A1-T1).
 - Okuma yalniz git nesnesinden: arguman listesi, kabuk yok, calisma agaci okunmaz. `git ls-tree -l --full-tree` tek cagrida kip, boyut ve nesne kimligini verir; icerik yalniz o kimlikten okunur, yol ikinci kez cozulmez (A1-T2). Yalniz 100644/100755; en cok 1 MB, boyut okumadan ONCE bilinir (A1-T4).
@@ -63,6 +63,7 @@ Satir limitleri allowlist'te.
 - E1-E4 ekran: tam eslesme, kismi, kanit yok, okunamadi; hicbiri "doğru" ya da "geçti" demez, Kabul/Ret gorunurlugu degismez.
 - K17 40 satir denetlenir, 41 -> `sinir_asildi` ve git sayaci 0; gecersiz SHA'da da 0. K18 CRLF, `|` iceren alinti, son satir, 11/12 karakter siniri. K19 ayni yol:satir -> `tekrar`. K20 git stderr'indeki isaret metni yanitta YOK. K21 devralinan `GIT_DIR` etkisiz; `refs/replace` icerigi degistirmez. K22 blob'u eksik depo -> `okunamadi`, ag istegi yok. K23 `denetle` beklenmeyen istisnada `okunamadi`. K24 toplam sure butcesi cagrilar arasinda paylasilir.
 - K27 onekli, K28 farkli harfli (`Kanıt:`, `kanit:`) ya da numarali (`KANIT 2:`) satir paydadan dusmez, `bicim` sayilir. K29 ekran testi (39 kontrol) dogrulayicinin olctugu modulun icinden de kosar.
+- K31 satir ortasi, tam genislik, U+FFFD -> `bicim`. K32 toplam 8 MB siniri, icerik okunmadan. K33 ekran testi iki bozuk ekran kopyasinda kirmizi.
 - K30 ayni satira celisen alintilar, iki sirada da 0 eslesme ve `celiski`.
 - E5 `hatali` alani yok ya da liste degil, `toplam` > 40 -> `denetlenmedi`.
 - E5 `kanit` yok/null/bilinmeyen durum/eslesen>toplam/negatif -> `denetlenmedi`.

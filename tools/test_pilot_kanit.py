@@ -1,4 +1,4 @@
-"""D-285 kaynak denetimi testleri (K1-K30). Cevrimdisi: gecici git deposu, saglayici sahte."""
+"""D-285 kaynak denetimi testleri (K1-K33). Cevrimdisi: gecici git deposu, saglayici sahte."""
 import os, re, shutil, subprocess, sys, tempfile, time, unittest
 from hashlib import sha256
 from pathlib import Path
@@ -11,12 +11,11 @@ import test_pilot_genel as genel
 ROOT = Path(__file__).resolve().parents[1]
 KOD = "def topla(a, b):\n    return a + b  # iki sayi | toplam\n\nSON_SATIR_DEGERI = 42"
 DOGRU = "KANIT: tools/x.py:2 | return a + b  # iki sayi | toplam"
-GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
-       "-c", "protocol.file.allow=always")
+GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false")
 
 
 def g(kok, *args, girdi=None):
-    r = subprocess.run([*GIT, *args], cwd=str(kok), input=girdi, capture_output=True, env=kanit.ortam())
+    r = subprocess.run([*GIT, *args], cwd=str(kok), input=girdi, capture_output=True, env=dict(kanit.ortam(), GIT_ALLOW_PROTOCOL="file"))
     if r.returncode:
         raise RuntimeError(args[0] + r.stderr.decode("utf8", "replace")[-300:])
     return r.stdout.decode().strip()
@@ -119,6 +118,22 @@ class KanitTests(unittest.TestCase):
             self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), etiket)
         for duz in ("Kan\u0131tlar yeterli: evet", "Bu kan\u0131t: degil", "kan\u0131ta dayali: hayir"):
             self.assertEqual(self.d(DOGRU, duz)["toplam"], 1, duz)
+
+    def test_k31_satir_ortasi_ve_tam_genislik(self):
+        for satir in ("Not: KANIT: yok.md:1 | uydurma bir alinti", "ab) Kan\u0131t: yok.md:1 | uydurma bir alinti", "Bulgu 3 - KANIT: yok.md : 7 | uydurma",
+                      "\uff2b\uff21\uff2e\uff29\uff34\uff1a yok.md:1 | uydurma bir alinti", "KANIT: tools/x.py:2 | return a + b \ufffd"):
+            r = self.d(DOGRU, satir)
+            self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), satir)
+
+    def test_k32_toplam_boyut_siniri(self):
+        oidler = [g(self.kok, "hash-object", "-w", "--stdin", girdi=(b"%07d\n" % n) * 115000) for n in range(10)]
+        agac = g(self.kok, "mktree", girdi="".join("100644 blob %s\tb%d.txt\n" % (o, n) for n, o in enumerate(oidler)).encode())
+        sha = g(self.kok, "commit-tree", agac, "-m", "buyuk")
+        asil, komut = kanit.git, []
+        with patch.object(kanit, "git", side_effect=lambda *a, **k: (komut.append(a[2:]), asil(*a, **k))[1]):
+            self.bos(self.d(*["KANIT: b%d.txt:1 | uydurma bir alinti" % n for n in range(10)], sha=sha), "sinir_asildi")
+        self.assertNotIn("--batch", str(komut))
+        self.assertEqual(self.d(*["KANIT: b%d.txt:1 | uydurma bir alinti" % n for n in range(9)], sha=sha)["durum"], "denetlendi")
 
     def test_k9_k17_satir_siniri(self):
         coklu = ["KANIT: tools/x.py:%d | return a + b  # iki" % n for n in range(1, 41)]
@@ -284,6 +299,21 @@ class DetayTests(genel.GenelSeritTests):
         cikti = r.stdout.decode("utf8", "replace")
         sayim = re.search(r"^d285 PASS (\d+)/(\d+)\s*$", cikti, re.M)
         self.assertTrue(r.returncode == 0 and sayim and sayim[1] == sayim[2] and int(sayim[1]) >= 39, cikti[-500:])
+
+    def test_k33_ekran_testi_bozuk_kodu_yakalar(self):
+        kopya = Path(tempfile.mkdtemp(prefix="_kanit_ekran_", dir=ROOT))
+        self.addCleanup(shutil.rmtree, str(kopya))
+        shutil.copytree(str(ROOT / "office3d"), str(kopya / "office3d"))
+        (kopya / "scripts").mkdir()
+        shutil.copy(str(ROOT / "scripts" / "office3d_d285_test.mjs"), str(kopya / "scripts"))
+        hedef = kopya / "office3d" / "office3d_console.js"
+        kod = hedef.read_text(encoding="utf8")
+        kos = lambda: subprocess.run([shutil.which("node"), str(kopya / "scripts" / "office3d_d285_test.mjs")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode
+        self.assertEqual(kos(), 0)
+        for parca in ("Array.isArray(k.hatali) && ", " && k.toplam <= 40"):
+            self.assertEqual(kod.count(parca), 1)
+            hedef.write_text(kod.replace(parca, ""), encoding="utf8")
+            self.assertNotEqual(kos(), 0, parca)
 
     def test_k25_istem(self):
         istem = pilot.request_body_genel("GEN-1", "soru", 1, sha="a" * 40)["prompt"]
