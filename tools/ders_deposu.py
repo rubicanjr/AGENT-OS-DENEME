@@ -108,7 +108,7 @@ class DersDeposu:
         if an is not None and not (isinstance(an, str) and AN.fullmatch(an)): raise ValueError("an bicimi gecersiz")
         with self._ac() as con:
             satir = {r["id"]: dict(r) for r in con.execute("SELECT * FROM dersler WHERE proje=? AND durum='active' AND gecerli_son>? ORDER BY id", (self.proje, an or now()))}
-        aranan = {t for t in _toks(kat(sorgu)) if len(t) >= HARF} - YAYGIN
+        aranan = {t for t in _toks(kat(sorgu)) if len(t) >= HARF and not t.isdigit()} - YAYGIN
         satir = {k: v for k, v in satir.items() if len(aranan & set(_toks(kat(v["metin"])))) >= ORTAK}
         if not satir: return []
         puan = MemoryRecall._bm25(None, [{"id": k, "text": kat(v["metin"])} for k, v in satir.items()], kat(sorgu))
@@ -132,6 +132,8 @@ def self_test():
         k1 = d.ders_ekle(kart(), den(), M, KN); r = DersDeposu(y, "o/a").getir(Q)
         t("H1 tek ders yeniden acilan depodan kaynagiyla doner", [(x["id"], x["metin"], x["kaynak_sha"], x["gorev"], x["kanit"]) for x in r] == [(k1, M, S, "T1", KN)])
         t("H2a ilgisiz sorgu ve tek ortak sozcuk -> 0", d.getir("kuantum kafes hesabi") == [] and d.getir("deploy takvimi hazirla") == [])
+        k0 = d.ders_ekle(kart(), den(), "2026 yilinda 48213 kaydi kapandi", KN)
+        t("R3 yalniz sayilar ortaksa 0, sozcukler ortaksa bulunur", d.getir("2026 butcesi 48213") == [] and [x["id"] for x in d.getir("48213 kaydi yilinda")] == [k0])
         t("H2b suresi dolmus -> 0", d.getir(Q, an="2999-01-01T00:00:00Z") == [])
         t("H2c baska proje -> 0", DersDeposu(y, "o/b").getir(Q) == [])
         t("H2d her satir esigi gecer (yalniz ilki degil)", d.ders_ekle(kart(), den(), "deploy takvimi cuma gunu", KN) and [x["id"] for x in d.getir(Q)] == [k1])
