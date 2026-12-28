@@ -1,0 +1,34 @@
+{
+  "decision_id": "D-908",
+  "reviewer": "github-actions",
+  "builder": "devin",
+  "reviewed_sha": "fd8f4a1c4798907484d0bb0f67a5198005f01c55",
+  "yuksek": 0,
+  "orta": 1,
+  "dusuk": 5,
+  "report_sha256": "3de83fd9970824ea260eb3367c562c085e15c9a4d028f4e5581dcb2e79e0c8b8",
+  "session_url": "",
+  "reviewer_model": "deepseek-v4.1-flash-free",
+  "builder_model": "devin",
+  "not": "GitHub Actions review workflow artifact'indan provenance ile uretildi; kayit kapanisi yerel review_closing.py ile yazildi.",
+  "kanit": [
+    {
+      "exit": 0,
+      "komut": "git diff --stat 96d9fd2f77abab70191c34918d434b0bbcace254...fd8f4a1c4798907484d0bb0f67a5198005f01c55"
+    },
+    {
+      "exit": 0,
+      "komut": "git diff --check 96d9fd2f77abab70191c34918d434b0bbcace254...fd8f4a1c4798907484d0bb0f67a5198005f01c55"
+    },
+    {
+      "exit": 0,
+      "komut": "git merge-base --is-ancestor 96d9fd2f77abab70191c34918d434b0bbcace254 fd8f4a1c4798907484d0bb0f67a5198005f01c55"
+    }
+  ],
+  "provenance": {
+    "run_url": "https://github.com/rubicanjr/AGENT-OS-DENEME/actions/runs/52283814633",
+    "artifact_id": 18043918865,
+    "artifact_digest": "sha256:cc234a112e4d408724ca62d36290010621225650e189eb8a2bf5a9a808ac7938",
+    "source_run_id": 52280884933
+  }
+}
