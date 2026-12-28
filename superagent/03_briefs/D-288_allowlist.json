@@ -17,7 +17,7 @@
   "superagent/00_charter/DECISION_LOG.md": "yalniz D-288 kapanis satiri eklenir"
  },
  "limits": {
-  "tools/ders_deposu.py": 175,
+  "tools/ders_deposu.py": 215,
   "scripts/office_verifier_d288.ps1": 135,
   "superagent/03_briefs/D-288_BRIEF.md": 80,
   "superagent/03_briefs/D-288_allowlist.json": 45,

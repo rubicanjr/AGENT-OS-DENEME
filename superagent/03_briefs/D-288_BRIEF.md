@@ -9,23 +9,29 @@ ARCHITECT + BUILDER: Devin. Bagimsiz inceleme: `review` workflow'u. Merge: opera
 ## KAPSAM
 - Yeni `tools/ders_deposu.py`; `memory_recall.py` DEGISMEZ.
 - Kayit yalniz operatorce kabul edilmis kart (`DONE`, `closed_accepted`, `accepted`) + `denetlendi` ve tam eslesen denetimle; kosulu `ders_ekle` kendisi denetler.
-- Kimlik proje + kaynak SHA + metin. Farkli ustveriyle tekrar ve curutulmus dersi geri ekleme RET.
+- Kimlik proje + kaynak SHA + metin. Farkli ustveriyle tekrar RET. Curutme projedeki ayni metnin tum SHA'larini kapsar; harf boyu, Unicode bicimi, isaret, gorunmez karakter ve bosluk farkiyla geri ekleme de RET.
 - Gizli deger, e-posta, telefon: maskelenmez, RET. Sure zorunlu, en cok 90 gun.
 - Geri cagirma: ayni proje, etkin, suresi dolmamis, her satir esigi gecer; yoksa bos.
 - DB yolu acik ve mutlak; link RET; sema surumu farkliysa acilmaz; kilitte 1 sn.
-- `ci_regression.txt`: `ders_deposu 23`.
+- `ci_regression.txt`: `ders_deposu 33`.
 
 ## KAPSAM DISI
 Ofis istemine baglama, istek butcesi, bozuk DB'de derssiz devam (ikinci dilim, D-285'ten sonra). Vektor arama, LLM ozeti.
 
 ## KABUL
-`ders_deposu.py --self-test` exit 0 (Linux 24 `[OK]`; sembolik link acilamayan Windows'ta 23 ve bir `NOT_RUN`); ubuntu ve windows yesil.
+`ders_deposu.py --self-test` exit 0 (Linux 34 `[OK]`; sembolik link acilamayan Windows'ta 33 ve bir `NOT_RUN`); ubuntu ve windows yesil.
 
 ## RISKLER VE SINIRLAR
 - DB dosyasina dogrudan yazabilen kullaniciya karsi koruma yok. Kart ve denetim sozluktur; cagiran sahte sozluk verebilir, gercek kaynaga baglama ikinci dilimde.
 - Dizin ACL'i bu modulde denetlenmez; Ofis'e baglanirken cagiran saglar.
 - Telefon/e-posta ve gizli deger kaliplari sezgiseldir; ad, adres ve bilinmeyen anahtar bicimleri yakalanmaz.
+- Gizli deger ve telefon kalibi bilerek genistir: `disk-kullanimi`, `actions/checkout@v4.1.0`, `token: sayisi`, 10-15 haneli kosu kimligi RET edilir. Yalniz ISO tarih-saat ayrilir.
+- Denetim sozlugu gorev, SHA ve kanit satiri tasimaz: baska kartin denetimi ya da denetlenmemis `kanit` metni burada fark edilemez. Ikinci dilimin on sarti.
+- Ilgililik yazima bagli: Turkce ekler (`yedek`/`yedekleme`) ve 4 harften kisa adlar (`CI`, `PR`) dersi kacirir; yaygin sozcuk listesi sabit ve kisadir.
+- 0 bayta dusmus DB yeni sayilir ve curutme kaydi kaybolur; cagiran dosyanin varligini izlemeli. Farkli sozcuklerle yazilmis curutulmus ders taninmaz. Suresi dolmus ders yenilenmez.
 - Tasarimdan sapma: BM25 esigi (`MIN_SCORE`) yerine en az 2 ortak, en az 4 harfli sozcuk. Olcum: tek dersli depoda `MIN_SCORE` hic gecilmiyor. Bu esik on incelemede YOKTU.
+
+Kirma testi (T-288, ayri Devin oturumu; bagimsiz inceleme SAYILMAZ), taban `3d28933`: B01, B02, B03, B06, B07, B09, B11 kapandi (ayni adli testler); B04, B12 kismen; B05, B08, B10 yukarida acik sinir.
 
 ## GERI ALMA
 Modulu ve regresyon satirini kaldiran revert PR'i. Hicbir calisan yol modulu cagirmaz.
