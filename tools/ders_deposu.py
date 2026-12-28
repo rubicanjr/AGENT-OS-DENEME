@@ -21,13 +21,13 @@ SEMA = ("CREATE TABLE dersler(id TEXT PRIMARY KEY, proje TEXT NOT NULL, kaynak_s
 
 
 def kat(metin):
-    """Yalniz karsilastirma icin: harf boyu, Unicode bicimi, isaret, gorunmez karakter ve bosluk farkini yok sayar."""
+    """Yalniz karsilastirma icin: harf boyu, Unicode bicimi, isaret, gorunmez karakter, bosluk ve sondaki noktalama farkini yok sayar."""
     def ac(c):  # us/alt simge acilirsa 2\u00b9\u2070 ile 210, kesir bosluksuz acilirsa 1\u00bd ile 11\u20442 ayni olurdu
         tur = unicodedata.decomposition(c)
         return c if tur.startswith(("<super>", "<sub>")) else " " * tur.startswith("<fraction>") + unicodedata.normalize("NFKD", c)
     duz = "".join(map(ac, metin))
     duz = unicodedata.normalize("NFD", duz.casefold()).replace("\u0131", "i")
-    return " ".join("".join(c for c in duz if unicodedata.category(c) not in ("Mn", "Cf")).split())
+    return " ".join("".join(c for c in duz if unicodedata.category(c) not in ("Mn", "Cf")).split()).rstrip(" .,;:!?")
 
 
 def temiz(ad, metin, sinir=AZAMI_METIN):
@@ -160,6 +160,7 @@ def self_test():
         k2 = [x["id"] for x in d.getir(Q)]
         t("B01 curutme ayni metnin baska SHA'li kopyasini da kapsar, yeni SHA ile geri gelmez", k2 == [] and ret(d.ders_ekle, kart(source_sha="c" * 40), den(), M, KN))
         t("B03 gorunmez farkla geri gelmez", all(ret(d.ders_ekle, kart(), den(), m, KN) for m in (M + " ", M.replace(" ", "  "), M.upper(), "\u200b" + M, M.replace("o", "o\u0301"))))
+        t("R1 sondaki noktalama farkiyla geri gelmez; ic noktalama ayri kalir", all("curutulmus" in ret(d.ders_ekle, kart(), den(), M + e, KN) for e in (".", "!", " ...", "\u2026")) and kat("surum 3.1") != kat("surum 31"))
         t("B03 us/alt simge ve kesir sayiyla karismaz; \u00df = SS, tam genislik = dar", kat("2\u00b9\u2070 MiB") != kat("210 MiB") and kat("1\u00bd") != kat("11/2") != kat("11\u20442")
           and kat("\u00bd") == kat("1\u20442") and kat("1\u00bd") == kat("1 1\u20442") and kat("x\u2081") != kat("x1") and kat("Stra\u00dfe") == kat("STRASSE") and kat("\uff21\uff11") == kat("a1"))
         t("B01 baska projenin ayni dersi etkilenmez", len(DersDeposu(y, "o/b").getir(Q)) == 1
