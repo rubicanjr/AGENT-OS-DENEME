@@ -83,11 +83,12 @@ class DersDeposu:
         son = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + gun * 86400))
         with self._ac() as con:
             con.execute("BEGIN IMMEDIATE")
-            eski = con.execute("SELECT gorev,kanit,gecerli_son FROM dersler WHERE id=?", (kimlik,)).fetchone()
+            eski = con.execute("SELECT gorev,kanit,gecerli_son,round(julianday(gecerli_son)-julianday(eklendi)) AS gun FROM dersler WHERE id=?", (kimlik,)).fetchone()
             if con.execute("SELECT 1 FROM dersler WHERE proje=? AND durum='refuted' AND kat(metin)=?", (self.proje, kat(metin))).fetchone():
                 raise ValueError("ayni ders bu projede curutulmus")
             if eski and tuple(eski)[:2] != (gorev, kanit): raise ValueError("ayni ders farkli ustveriyle kayitli")
             if eski and eski["gecerli_son"] <= now(): raise ValueError("dersin suresi dolmus; otomatik yenilenmez")
+            if eski and eski["gun"] != gun: raise ValueError("ayni ders farkli sureyle kayitli")
             if not eski:
                 con.execute("INSERT INTO dersler(id,proje,kaynak_sha,gorev,metin,kanit,eklendi,gecerli_son) VALUES(?,?,?,?,?,?,?,?)",
                             (kimlik, self.proje, sha, gorev, metin, kanit, now(), son))
@@ -148,6 +149,7 @@ def self_test():
         t("H5 tarih, SHA ve surum telefon sayilmaz", d.ders_ekle(kart(), den(), "2026-12-28 tarihli 4a65659f66c7 surumu 3.12.4", KN))
         t("K1 ayni ders tekrar -> ayni kimlik", d.ders_ekle(kart(), den(), M, KN) == k1)
         t("K2 ayni ders farkli ustveri RET", ret(d.ders_ekle, kart(task_id="T2"), den(), M, KN) and ret(d.ders_ekle, kart(), den(), M, "b.py:1 | y"))
+        t("R2 farkli sure RET, ayni sure ayni kimlik", "sure" in ret(d.ders_ekle, kart(), den(), M, KN, gun=1) and d.ders_ekle(kart(), den(), "kisa omurlu kural", KN, gun=7) == d.ders_ekle(kart(), den(), "kisa omurlu kural", KN, gun=7))
         t("K3 baska proje/SHA ayri kimlik", len({k1, DersDeposu(y, "o/b").ders_ekle(kart(), den(), M, KN), d.ders_ekle(kart(source_sha="b" * 40), den(), M, KN)}) == 3)
         once = ham("SELECT metin FROM dersler WHERE id=?", (k1,))
         t("H2e baska proje curutemez", ret(DersDeposu(y, "o/b").curut, k1, "yanlis") and k1 in [x["id"] for x in d.getir(Q)])
