@@ -8,6 +8,7 @@ office_view 12
 compaction_policy 18
 memory_recall 16
 memory 15
+ders_deposu 37
 skill_lint 12
 agent_packager 25
 incident_log 15
