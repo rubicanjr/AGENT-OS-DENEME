@@ -5,11 +5,12 @@ Yalniz CI'i yesil gecmis commit'lere ilerleyen `stable` dalini ceker (master'i d
 `stable`, `master`'in atasi/esiti DEGILSE ya da hedef agacta harf cakismasi varsa guncelleme YAPILMAZ (delta review N-1, N-3).
 Gelen commit'leri ve degisen dosyalari EKRANA yazar; onceki surumu refs/ofis/onceki altinda saklar.
 Veto: `git config --local agentos.guncelleme off` -> guncelleme yapilmaz.
-Cikis: 0 = guncel / atlandi, 10 = guncellendi, 1 = guncellenemedi (ofis mevcut surumle acilir).
+D-284: listeden sonra operatore sorar; yalniz konsolda yazilan E kurar. Yanit yok / baska yanit / konsol yok -> KURULMADI (cikis 0).
+Cikis: 0 = guncel / atlandi / onaylanmadi, 10 = guncellendi, 1 = guncellenemedi (ofis mevcut surumle acilir).
 D-259: --geri onceki surume, --guncele-don guncel surume gecer (0 = tamam / zaten orada, 1 = gecilmedi). Kilit silmez, onarmaz.
 --geri, acik ya da okunamayan gorev karti varken gecmez; --guncele-don kartlara bakmaz (eski surumde takilip kalinmasin).
 """
-import argparse, json, os, re, shutil, socket, stat, subprocess, sys, tempfile
+import argparse, json, os, re, shutil, socket, stat, subprocess, sys, tempfile, time, unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = "office_events.jsonl"
@@ -21,14 +22,15 @@ def kod_mu(yol):
     return y.startswith(KOD) or ("/" not in y and not y.endswith(".md"))
 
 
-KONTROL = re.compile(r"[\x00-\x1f\x7f]")
+SORU = "Bu guncelleme kurulsun mu? Kurmak icin E yazip Enter'a basin; yalniz Enter = kurma: "
+SURE = 60  # saniye; yanit gelmezse ofis mevcut surumle acilir
 WIN_BAD = re.compile(r'[\\:*?"<>|\x00-\x1f]|~[0-9]')
 WIN_RES = re.compile(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$", re.I)
 
 
 def temiz(s):
-    """Ekrana basilan dis metinden (commit konusu, dosya adi) kontrol karakterlerini ayiklar (ekrani silen kacis dizileri)."""
-    return KONTROL.sub("?", s)
+    """Ekrana basilan dis metinden (commit konusu, dosya adi) kontrol, gorunmez ve yon degistiren karakterleri ayiklar."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c for c in s)
 
 
 def guvensiz_ad(yol):
@@ -79,7 +81,48 @@ def git(repo, *a, timeout=60):
     return p.returncode, (out if "-z" in a else out.strip())
 
 
-def guncelle(repo, remote="origin", ref="stable", out=print):
+def satir_oku(sure):
+    """Konsoldan bir satir; sure dolarsa None. Sorudan once basilmis tuslar atilir."""
+    son, s = time.monotonic() + sure, ""
+    if os.name != "nt":
+        import select, termios
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+        if not select.select([sys.stdin], [], [], sure)[0]: return None
+        yanit = os.read(sys.stdin.fileno(), 4096).decode("utf-8", "replace")  # tek okuma: Ctrl+D ile biten yarim satir ne bekletir ne onaydir
+        return yanit if yanit.endswith("\n") else None
+    import msvcrt
+    while msvcrt.kbhit(): msvcrt.getwch()
+    while time.monotonic() < son:
+        if not msvcrt.kbhit():
+            time.sleep(0.05); continue
+        c = msvcrt.getwch()
+        if c in "\r\n": return s
+        if c == "\x03": raise KeyboardInterrupt
+        if c == "\b": s = s[:-1]; msvcrt.putwch("\b"); msvcrt.putwch(" "); msvcrt.putwch("\b")
+        elif c.isprintable(): s += c; msvcrt.putwch(c)
+        else: s += "?"
+    return None
+
+
+def konsol_onay(sure=SURE):
+    """Yalniz gercek konsolda yazilan E/e True doner. Ortam degiskeni, bayrak ya da boru ile onay verilemez."""
+    try:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()): return False
+        print("  (%d saniye icinde yanit gelmezse kurulmaz)" % sure); print(SORU, end="", flush=True)
+        yanit = satir_oku(sure)
+        print(flush=True)
+    except (KeyboardInterrupt, Exception):  # okunamayan her yanit rettir
+        return False
+    return yanit is not None and yanit.strip() in ("E", "e")
+
+
+def kirli_yollar(repo):
+    """Izlenen dosyalardaki kaydedilmemis degisiklikler; olculemezse None."""
+    rc, st = git(repo, "status", "--porcelain", "--untracked-files=no", "--no-renames", "-z")
+    return None if rc else [x[3:] for x in st.split("\0") if len(x) > 3 and x[3:] != RUNTIME and not x[3:].endswith("-verify.jsonl")]
+
+
+def guncelle(repo, remote="origin", ref="stable", out=print, onay=konsol_onay):
     rc, veto = git(repo, "config", "--local", "--get", "agentos.guncelleme")
     if rc == 0 and veto.lower() == "off":
         out("guncelleme KAPALI (veto: git config --local agentos.guncelleme off)."); return 0
@@ -88,10 +131,9 @@ def guncelle(repo, remote="origin", ref="stable", out=print):
         out("guncelleme atlandi: git calismadi veya repo degil."); return 0
     if dal != "master":
         out("guncelleme atlandi: dal master degil (%s)." % dal); return 0
-    rc, st = git(repo, "status", "--porcelain", "--untracked-files=no", "--no-renames", "-z")
-    if rc != 0:
+    kirli = kirli_yollar(repo)
+    if kirli is None:
         out("UYARI: git status basarisiz; guncelleme YAPILMADI."); return 1
-    kirli = [x[3:] for x in st.split("\0") if len(x) > 3 and x[3:] != RUNTIME and not x[3:].endswith("-verify.jsonl")]
     if kirli:
         out("UYARI: calisma agaci temiz degil (%d dosya); guncelleme YAPILMADI." % len(kirli))
         for k in kirli[:5]: out("  " + k)
@@ -119,7 +161,8 @@ def guncelle(repo, remote="origin", ref="stable", out=print):
     if kotu:
         out("UYARI: gelen surumde Windows'ta guvensiz yol adi var (%s); Guncelleme YAPILMADI." % temiz(kotu[0])); return 1
     rc, eklenen = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", once, yeni)
-    cak = yerel_cakisma(repo, once, [y for y in eklenen.split("\0") if y]) if rc == 0 else "?"
+    eklenen = [y for y in eklenen.split("\0") if y]
+    cak = yerel_cakisma(repo, once, eklenen) if rc == 0 else "?"
     if cak:  # git, .gitignore'lu yerel dosyanin ustune SESSIZCE yazar; ignore'lu dizini / dosyayi yer acmak icin SESSIZCE siler
         out("HATA: gelen surum diskteki yerel (izlenmeyen / .gitignore'lu) icerigi silecek ya da ustune yazacak (%s); hicbir sey SILINMEDI, guncelleme YAPILMADI." % temiz(cak))
         return 1
@@ -136,6 +179,15 @@ def guncelle(repo, remote="origin", ref="stable", out=print):
     for d in diger[:40]: out("  dosya  " + temiz(d.replace("\t", " ")))
     if len(diger) > 40: out("  ... (+%d dokuman/veri dosyasi)" % (len(diger) - 40))
     out("  calistirilabilir kod degisikligi: %d dosya (tools/, scripts/, office3d/, .github/, kok)" % len(kod))
+    if any(d.split("\t")[-1].casefold().startswith(".github/") for d in satir):
+        out("  DIKKAT: bu surum GitHub denetimlerini (.github/) degistiriyor.")
+    out("  kurulacak surum: " + yeni)
+    if not onay():
+        out("guncelleme KURULMADI; ofis mevcut surumle aciliyor (%s). Sonraki acilista yeniden sorulur. Hic sorulmasin: git config --local agentos.guncelleme off" % once[:7]); return 0
+    # Soru beklerken depo degismis olabilir: onay yalniz ekranda yazili surum ve ayni yerel durum icindir.
+    if (git(repo, "rev-parse", "--abbrev-ref", "HEAD") != (0, "master") or git(repo, "rev-parse", "HEAD") != (0, once)
+            or git(repo, "rev-parse", "refs/ofis/uzak-%s" % ref) != (0, yeni) or kirli_yollar(repo) != [] or yerel_cakisma(repo, once, eklenen)):
+        out("UYARI: soru beklerken depo degisti; guncelleme YAPILMADI."); return 1
     if git(repo, "update-ref", "refs/ofis/onceki", once)[0] != 0:
         out("UYARI: onceki surum kaydedilemedi; guncelleme YAPILMADI."); return 1
     rc, _ = git(repo, "merge", "--ff-only", "--quiet", yeni)
@@ -296,6 +348,9 @@ def self_test():
         subprocess.run(["git", "clone", "-q", origin, work], check=True)
         g(work, "config", "maintenance.auto", "false"); g(work, "config", "gc.auto", "0")  # arka plan bakiminin gecici kilidi iz() olcusunu bozar
         return up, work
+
+    def guncelle(w, onay=lambda: True, **kw):  # onay sorusundan bagimsiz testler; soru O testlerinde olculur
+        return globals()["guncelle"](w, onay=onay, **kw)
 
     def ilerlet(up, promote=True):
         yaz(up, "tools/a.py", "a = 2\n"); g(up, "add", "-A"); g(up, "commit", "-q", "-m", "ileri"); g(up, "push", "-q", "origin", "HEAD:master")
@@ -491,6 +546,84 @@ with p.locked(create=True) as (h, _):
         g(up, "push", "-q", "origin", "HEAD:master", "HEAD:stable"); log = []; rc = gecis(w, False, [], log.append)
         t("R16 geri donusteyken stable ilerledi: --guncele-don bunu onceden soyler, acilis yeni surume gecer, onceki surum degisir", rc == 0 and g(w, "rev-parse", "HEAD") == ilk
           and "agentos.guncelleme off" in log[-1] and guncelle(w, out=sus) == 10 and g(w, "rev-parse", "HEAD") == g(up, "rev-parse", "HEAD") and g(w, "rev-parse", "refs/ofis/onceki") == ilk)
+        class Konsol:
+            def __init__(self, tty): self.tty = tty
+            def isatty(self): return self.tty
+            def write(self, x): return len(x)
+            def flush(self): pass
+        def sor(yanit, giris=True, cikis=True):
+            """Gercek konsol_onay; yalniz konsol ve tus okuma sahte."""
+            def ver(_):
+                if isinstance(yanit, BaseException): raise yanit
+                return yanit
+            esk = sys.stdin, sys.stdout, globals()["satir_oku"]
+            sys.stdin, sys.stdout = Konsol(giris) if giris is not None else None, Konsol(cikis); globals()["satir_oku"] = ver
+            try: return konsol_onay()
+            finally: sys.stdin, sys.stdout, globals()["satir_oku"] = esk
+        t("O1 yalniz E / e onaydir", [sor(x) for x in ("E", "e", " E\n")] == [True] * 3)
+        ret_ = ["", "\n", "h", "evet", "EE", "E E", "\u0415", "?E", None, EOFError(), OSError(), ValueError(), KeyboardInterrupt()]
+        t("O2 bos / h / evet / benzer harf / sure doldu / EOF / Ctrl+C / okuma hatasi -> ret", [sor(x) for x in ret_] == [False] * len(ret_))
+        t("O3 giris ya da cikis konsol degil / giris yok -> okumadan ret", [sor("E", a, b) for a, b in ((False, True), (True, False), (None, True))] == [False] * 3)
+        def hal(w):
+            """Refler, HEAD ve agac. `g` degil urunun `git`i: satir sonu ayari farkli okunursa Windows'ta temiz agac bazen kirli gorunur."""
+            o = [git(w, *x) for x in (("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/ofis/onceki"), ("rev-parse", "HEAD"), ("status", "--porcelain"))]
+            if any(rc for rc, _ in o): raise RuntimeError("durum okunamadi")
+            return o
+        up, w = kur("o1"); once = g(w, "rev-parse", "HEAD"); yeni = ilerlet(up); a = hal(w); log = []
+        o2 = guncelle(w, out=log.append, onay=lambda: False) == 0 and hal(w) == a and "KURULMADI" in log[-1] and "agentos.guncelleme off" in log[-1]
+        t("O2b onay yok -> cikis 0, HEAD / ref / agac ayni, KURULMADI yazilir; ekranda 40 haneli surum", o2 and "  kurulacak surum: " + yeni in log and not any("DIKKAT" in l for l in log))
+        p = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "--repo", w], input=b"E\nE\n", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        t("O10 gercek surec: borudan E verilse de sorulmaz ve kurulmaz", p.returncode == 0 and b"KURULMADI" in p.stdout and SORU.encode() not in p.stdout and hal(w) == a)
+        ileri = []
+        def uzak(): yaz(up, "tools/a.py", "a = 9\n"); g(up, "commit", "-q", "-am", "sonra"); g(up, "push", "-q", "origin", "HEAD:master", "HEAD:stable"); ileri.append(1); return True
+        t("O4 soru beklerken uzak stable ilerler -> yalniz ekrandaki surum kurulur", guncelle(w, out=sus, onay=uzak) == 10 and ileri == [1]
+          and g(w, "rev-parse", "HEAD") == yeni and g(w, "rev-parse", "refs/ofis/onceki") == once)
+        o5 = []
+        for i, olay in enumerate((lambda w: yaz(w, "docs/x.md", "yerel\n"), lambda w: yaz(w, "tools/yeni.py", "benim\n"), lambda w: g(w, "commit", "-q", "--allow-empty", "-m", "yerel"),
+                                  lambda w: g(w, "checkout", "-q", "-b", "baska"), lambda w: g(w, "update-ref", "refs/ofis/uzak-stable", "HEAD"))):
+            up, w = kur("o5%d" % i); yaz(up, "tools/yeni.py", "gelen\n"); yaz(up, ".gitignore", "tools/yeni.py\n"); g(up, "add", "-f", "-A"); ilerlet(up); log, son = [], []
+            def degis(): olay(w); son.append((hal(w), i == 1 and oku(os.path.join(w, "tools", "yeni.py")))); return True
+            o5.append(guncelle(w, out=log.append, onay=degis) == 1 and "soru beklerken" in log[-1] and son == [(hal(w), i == 1 and oku(os.path.join(w, "tools", "yeni.py")))])
+        t("O5 soru beklerken izlenen dosya / cakisan yerel dosya / HEAD / dal / hedef ref degisir -> cikis 1, hicbir sey degismez", o5 == [True] * 5)
+        up, w = kur("o6"); soru = []; say = lambda: soru.append(1) or True
+        guncelle(w, out=sus, onay=say); ilerlet(up); yaz(w, "docs/x.md", "kirli\n"); guncelle(w, out=sus, onay=say); g(w, "checkout", "-q", "--", "docs/x.md")
+        g(w, "config", "--local", "agentos.guncelleme", "off"); guncelle(w, out=sus, onay=say); g(w, "config", "--local", "--unset", "agentos.guncelleme")
+        t("O6 guncel / kirli agac / veto -> hic sorulmaz; yeni surumde bir kez sorulur", soru == [] and guncelle(w, out=sus, onay=say) == 10 and soru == [1])
+        up, w = kur("o8"); yaz(up, ".github/w.yml", "x: 1\n"); g(up, "add", "-A"); g(up, "commit", "-q", "-m", "\u202eters\u200b " + SORU); g(up, "push", "-q", "origin", "HEAD:master", "HEAD:stable"); log = []
+        guncelle(w, out=log.append, onay=lambda: False)
+        t("O8 .github degisince uyari", sum("DIKKAT" in l for l in log) == 1)
+        t("O9 gorunmez / ters yazdiran karakter ayiklanir; soru metni tasiyan commit konusu onekli satirda kalir", not any(c in l for l in log for c in "\u202e\u200b")
+          and [l.startswith("  commit ") for l in log if SORU.strip() in l] == [True])
+        class Tus:
+            """msvcrt yerine; gercek Windows konsolu olculmez. `eski`: sorudan once basilmis tuslar."""
+            def __init__(self, eski, tuslar): self.sira, self.sonra = list(eski), list(tuslar)
+            def kbhit(self):
+                if self.sira: return True
+                self.sira, self.sonra = self.sonra, []; return False
+            def getwch(self): return self.sira.pop(0)
+            def putwch(self, c): pass
+        def win(tuslar, sure=0.2):
+            m = Tus("E\r", tuslar); ad, mod = os.name, sys.modules.get("msvcrt"); sys.modules["msvcrt"] = m; os.name = "nt"
+            try: return satir_oku(sure)
+            except KeyboardInterrupt: return "^C"
+            finally:
+                os.name = ad
+                if mod: sys.modules["msvcrt"] = mod
+                else: del sys.modules["msvcrt"]
+        t("O11 Windows tus okumasi: sorudan once basilan tuslar sayilmaz, Enter bitirir, silme calisir, ozel tus onayi bozar, Ctrl+C ret, yanit yoksa sure dolar", [win(x) for x in ("E\r", "\r", "hx\b\bE\r", "\x00E\r", "E\x03", "E")]
+          == ["E", "", "E", "?E", "^C", None])
+        if os.name != "nt":
+            import pty
+            def uc(girdi, sure):
+                """Gercek sozde-konsolda konsol_onay."""
+                m, s = pty.openpty(); kod = "import sys; sys.path.insert(0, %r); import ofis_guncelle as o; sys.exit(7 if o.konsol_onay(%r) else 3)" % (os.path.join(ROOT, "scripts"), sure)
+                p = subprocess.Popen([sys.executable, "-B", "-c", kod], stdin=s, stdout=s, stderr=s); os.close(s); gor = b""
+                while SORU.strip().encode() not in gor: gor += os.read(m, 1024)
+                time.sleep(0.2)
+                if girdi: os.write(m, girdi)
+                try: return p.wait(timeout=20)
+                finally: p.kill(); os.close(m)
+            t("O12 gercek sozde-konsol: E kurar; bos Enter, Ctrl+D, Enter yerine Ctrl+D ile biten E ve suresi dolan soru kurmaz", [uc(b"E\n", 15), uc(b"\n", 15), uc(b"\x04", 15), uc(b"E\x04\x04", 15), uc(b"E\x04", 15), uc(b"", 1)] == [7, 3, 3, 3, 3, 3])
     except Exception as e:
         t("self-test istisnasi: %r" % (e,), False)
     finally:
