@@ -1,0 +1,67 @@
+{
+ "decision": "D-285",
+ "unfrozen": [
+  "tools/office_pilot_kanit.py",
+  "tools/office_pilot.py",
+  "tools/test_pilot_kanit.py",
+  "tools/test_pilot_genel.py",
+  "tools/test_pilot_inceleme.py",
+  "office3d/office3d_console.js",
+  "scripts/office3d_d285_test.mjs",
+  "scripts/ci_verify.sh",
+  "scripts/ci_regression.txt",
+  "scripts/ci_protected_paths.txt",
+  "scripts/office_verifier_d285.ps1",
+  "superagent/03_briefs/D-285_BRIEF.md",
+  "superagent/03_briefs/D-285_allowlist.json",
+  "superagent/03_briefs/D-285_PRE_REVIEW.md",
+  "superagent/03_briefs/D-285_REPORT.md",
+  "superagent/03_briefs/D-285_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-285.json",
+  "superagent/04_docs_memory_context/qa_reports/D-285-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "tools/office_pilot_kanit.py": "Yeni salt okunur denetleyici.",
+  "tools/office_pilot.py": "Yalniz genel istem metni ve detail icinde tek kanit alani.",
+  "tools/test_pilot_kanit.py": "Yeni cevrimdisi testler K1-K35.",
+  "tools/test_pilot_genel.py": "Yalniz detail anahtar kumesine kanit.",
+  "tools/test_pilot_inceleme.py": "Yalniz detail anahtar kumesine kanit.",
+  "office3d/office3d_console.js": "Yalniz kanitLines, sabitleri, genel kartta gosterimi ve onay penceresi metni.",
+  "scripts/office3d_d285_test.mjs": "Yeni cevrimdisi testler E1-E12.",
+  "scripts/ci_verify.sh": "Yalniz office3d_d285_test satiri.",
+  "scripts/ci_regression.txt": "Yalniz test_pilot_kanit satiri.",
+  "scripts/ci_protected_paths.txt": "Yalniz iki yeni dosya; silme yok.",
+  "scripts/office_verifier_d285.ps1": "D-139 sablonu, yalniz karar kimligi.",
+  "superagent/03_briefs/D-285_BRIEF.md": "Karar kaydi.",
+  "superagent/03_briefs/D-285_allowlist.json": "Karar kaydi.",
+  "superagent/03_briefs/D-285_PRE_REVIEW.md": "Karar kaydi.",
+  "superagent/03_briefs/D-285_REPORT.md": "Karar kaydi.",
+  "superagent/03_briefs/D-285_INDEPENDENT_REVIEW.md": "Karar kaydi.",
+  "superagent/04_docs_memory_context/qa_reports/D-285.json": "Karar kaydi.",
+  "superagent/04_docs_memory_context/qa_reports/D-285-review.json": "Karar kaydi.",
+  "superagent/00_charter/DECISION_LOG.md": "Yalniz sona D-285 satiri."
+ },
+ "limits": {
+  "tools/office_pilot_kanit.py": 170,
+  "tools/office_pilot.py": 900,
+  "tools/test_pilot_kanit.py": 370,
+  "tools/test_pilot_genel.py": 598,
+  "tools/test_pilot_inceleme.py": 280,
+  "office3d/office3d_console.js": 800,
+  "scripts/office3d_d285_test.mjs": 100,
+  "scripts/ci_verify.sh": 95,
+  "scripts/ci_regression.txt": 45,
+  "scripts/ci_protected_paths.txt": 60,
+  "scripts/office_verifier_d285.ps1": 135
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "test_pilot_genel",
+  "test_pilot_inceleme",
+  "test_pilot_kanit",
+  "journal_sha_unchanged"
+ ]
+}
