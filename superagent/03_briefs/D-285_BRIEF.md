@@ -62,6 +62,8 @@ Satir limitleri allowlist'te.
 - K14 yanit ve hata metninde yol, alinti, dosya icerigi YOK. K15 `detail` yaniti `kanit` tasir; denetim hata verse de ozet ve nonce doner. K16 ozet SHA'si tutmazsa denetim KOSMAZ.
 - E1-E4 ekran: tam eslesme, kismi, kanit yok, okunamadi; hicbiri "doğru" ya da "geçti" demez, Kabul/Ret gorunurlugu degismez.
 - K17 40 satir denetlenir, 41 -> `sinir_asildi` ve git sayaci 0; gecersiz SHA'da da 0. K18 CRLF, `|` iceren alinti, son satir, 11/12 karakter siniri. K19 ayni yol:satir -> `tekrar`. K20 git stderr'indeki isaret metni yanitta YOK. K21 devralinan `GIT_DIR` etkisiz; `refs/replace` icerigi degistirmez. K22 blob'u eksik depo -> `okunamadi`, ag istegi yok. K23 `denetle` beklenmeyen istisnada `okunamadi`. K24 toplam sure butcesi cagrilar arasinda paylasilir.
+- K27 onekli, K28 farkli harfli (`Kanıt:`, `kanit:`) ya da numarali (`KANIT 2:`) satir paydadan dusmez, `bicim` sayilir. K29 ekran testi (39 kontrol) dogrulayicinin olctugu modulun icinden de kosar.
+- E5 `hatali` alani yok ya da liste degil, `toplam` > 40 -> `denetlenmedi`.
 - E5 `kanit` yok/null/bilinmeyen durum/eslesen>toplam/negatif -> `denetlenmedi`.
 - Her kosul bozuldugunda en az bir test kirilir (mutasyon).
 - Canli kabul (merge sonrasi, operator onayli, en cok 1 ACU): iki farkli gercek GEN gorevinde alintilar denetlenir; biri yeni Ofis acilisinda tekrarlanir. Canli olcumden once B1/B2 puani YUKSELMEZ.
@@ -70,6 +72,7 @@ Satir limitleri allowlist'te.
 - [CAPABILITY_GAP: anlam_denetimi] Alinti gercek olabilir ama iddiayi desteklemeyebilir; bunu olcmez.
 - [CAPABILITY_GAP: kanitsiz_iddia] Kaynak gosterilmeyen cumleyi bulmaz.
 - [CAPABILITY_GAP: duzeltme_turu] Eksik kaniti yeniden isteyen adim yok.
+- [CAPABILITY_GAP: review_provenance] Inceleme kaydinin kaynagini kapi makineyle kanitlamaz; D-281 kapatir, bu karar kapatmaz.
 - `source_sha` uzak `master` ucudur (`remote_master_sha`). `ofis_guncelle.py` acilista uzak `master`'i indirir, bu yuzden commit genelde yereldedir. Acilistan sonra merge olduysa, guncelleme atlandiysa ya da ag yoksa `kaynak_yok` doner. Otomatik fetch bu kararda YOK.
 - A1-T5 (ayirac sizmasi) mevcut kodda kapali: `submit_general` ayirac iceren metni reddeder.
 

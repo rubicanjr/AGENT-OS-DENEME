@@ -426,7 +426,8 @@ const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edil
   alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş" };
 function kanitLines(k) {
   const bad = Array.isArray(k?.hatali) ? k.hatali : [];
-  const ok = k?.durum === "denetlendi" && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen) && k.toplam > 0
+  const ok = k?.durum === "denetlendi" && Array.isArray(k.hatali) && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen)
+    && k.toplam > 0 && k.toplam <= 40
     && k.eslesen >= 0 && k.eslesen + bad.length === k.toplam && new Set(bad.map(h => h?.sira)).size === bad.length
     && bad.every(h => Number.isInteger(h?.sira) && h.sira >= 1 && h.sira <= k.toplam && Object.hasOwn(KANIT_NEDEN, h.neden));
   const text = ok ? k.eslesen + "/" + k.toplam + " alıntı kaynakla aynı"

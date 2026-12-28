@@ -1,5 +1,5 @@
-"""D-285 kaynak denetimi testleri (K1-K24). Cevrimdisi: gecici git deposu, saglayici sahte."""
-import os, shutil, subprocess, sys, tempfile, time, unittest
+"""D-285 kaynak denetimi testleri (K1-K29). Cevrimdisi: gecici git deposu, saglayici sahte."""
+import os, re, shutil, subprocess, sys, tempfile, time, unittest
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
@@ -112,6 +112,13 @@ class KanitTests(unittest.TestCase):
             r = self.d(DOGRU, onek + "KANIT: yok.md:1 | uydurma bir alinti")
             self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), onek)
         self.assertEqual(self.neden("**KANIT**: tools/x.py:2 | return a + b"), "bicim")
+
+    def test_k28_harf_ve_numara_varyanti_dusmez(self):
+        for etiket in ("Kan\u0131t:", "kan\u0131t:", "Kanit:", "kanit:", "KAN\u0130T:", "- Kan\u0131t:", "**Kan\u0131t:**", "KANIT 2:", "Kan\u0131t (2):", "KANIT #2:"):
+            r = self.d(DOGRU, etiket + " yok.md:1 | uydurma bir alinti")
+            self.assertEqual((r["toplam"], r["eslesen"], r["hatali"]), (2, 1, [{"sira": 2, "neden": "bicim"}]), etiket)
+        for duz in ("Kan\u0131tlar yeterli: evet", "Bu kan\u0131t: degil", "kan\u0131ta dayali: hayir"):
+            self.assertEqual(self.d(DOGRU, duz)["toplam"], 1, duz)
 
     def test_k9_k17_satir_siniri(self):
         coklu = ["KANIT: tools/x.py:%d | return a + b  # iki" % n for n in range(1, 41)]
@@ -261,6 +268,14 @@ class DetayTests(genel.GenelSeritTests):
         self.assertEqual((det["kanit"]["durum"], det["kanit"]["toplam"], det["kanit"]["eslesen"], [h["sira"] for h in det["kanit"]["hatali"]]),
                          ("denetlendi", 2, 1, [2]))
         self.assertEqual(al(source_sha="d" * 40)["kanit"]["durum"], "kaynak_yok")
+
+    def test_k29_ekran_testi_dogrulayici_kapsaminda(self):
+        node = shutil.which("node")
+        self.assertTrue(node, "node gerekli")
+        r = subprocess.run([node, str(ROOT / "scripts" / "office3d_d285_test.mjs")], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        cikti = r.stdout.decode("utf8", "replace")
+        sayim = re.search(r"^d285 PASS (\d+)/(\d+)\s*$", cikti, re.M)
+        self.assertTrue(r.returncode == 0 and sayim and sayim[1] == sayim[2] and int(sayim[1]) >= 39, cikti[-500:])
 
     def test_k25_istem(self):
         istem = pilot.request_body_genel("GEN-1", "soru", 1, sha="a" * 40)["prompt"]

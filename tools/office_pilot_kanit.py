@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[0-9a-f]{40}")
-ADAY = re.compile(r"(?:[^\W\d_][.)])?[\W\d_]*KANIT[\s*_`]*:")  # her liste/alinti/vurgu oneki; dusen satir eksik denetimi tam gosterirdi
+ADAY = re.compile(r"(?:[^\W\d_][.)])?[\W\d_]*KAN[I\u0130\u0131]T[\W\d_]*?:", re.IGNORECASE)  # her onek, harf ve numara varyanti; dusen satir eksik denetimi tam gosterirdi
 SATIR = re.compile(r"KANIT: ([^:|]{1,240}):([0-9]{1,7}) \| (.{1,1000})")
 AZAMI_SATIR, AZAMI_BAYT, AZAMI_SURE, ASGARI_ALINTI = 40, 1 << 20, 5.0, 12
 SABIT = ("--no-pager", "--literal-pathspecs", "-c", "protocol.allow=never", "-c", "core.fsmonitor=false")
