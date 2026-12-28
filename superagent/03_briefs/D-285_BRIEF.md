@@ -11,7 +11,7 @@ Genel gorevin (GEN) ozeti bugun yalniz "SHA dogru, ozet bos degil" ile kabul bek
 1. `request_body_genel` istemi, depoya dayanan her bulgu icin ayri satir ister: `KANIT: <yol>:<satir> | <o satirdan aynen alinti>`.
 2. Yeni `tools/office_pilot_kanit.py`, dogrulanmis ozetteki bu satirlari kartin `source_sha`'sindaki dosyayla karsilastirir.
 3. `/pilot` `detail` yaniti `kanit` alanini tasir; ekran sayiyi ve eslesmeyen satirlarin nedenini gosterir.
-Duzeltme turu YOK (sonraki karar); Kabul/Ret kurali DEGISMEZ.
+Duzeltme turu YOK (sonraki karar); Kabul/Ret kurali DEGISMEZ; yalniz onay penceresinin METNI denetim sonucunu tasir (Kabul'de denetim tam degilse uyarir, engellemez).
 
 ## KANIT (master `d74a631`)
 - `tools/office_pilot.py` `genel_terminal`: yalniz `summary` bos degil ve `head_sha == source_sha` olculur.
@@ -62,12 +62,14 @@ Satir limitleri allowlist'te.
 - K14 yanit ve hata metninde yol, alinti, dosya icerigi YOK. K15 `detail` yaniti `kanit` tasir; denetim hata verse de ozet ve nonce doner. K16 ozet SHA'si tutmazsa denetim KOSMAZ.
 - E1-E4 ekran: tam eslesme, kismi, kanit yok, okunamadi; hicbiri "doğru" ya da "geçti" demez, Kabul/Ret gorunurlugu degismez.
 - K17 40 satir denetlenir, 41 -> `sinir_asildi` ve git sayaci 0; gecersiz SHA'da da 0. K18 CRLF, `|` iceren alinti, son satir, 11/12 karakter siniri. K19 ayni yol:satir -> `tekrar`. K20 git stderr'indeki isaret metni yanitta YOK. K21 devralinan `GIT_DIR` etkisiz; `refs/replace` icerigi degistirmez. K22 blob'u eksik depo -> `okunamadi`, ag istegi yok. K23 `denetle` beklenmeyen istisnada `okunamadi`. K24 toplam sure butcesi cagrilar arasinda paylasilir.
-- K27 onekli, K28 farkli harfli (`Kanıt:`, `kanit:`) ya da numarali (`KANIT 2:`) satir paydadan dusmez, `bicim` sayilir. K29 ekran testi (39 kontrol) dogrulayicinin olctugu modulun icinden de kosar.
+- K27 onekli, K28 farkli harfli (`Kanıt:`, `kanit:`) ya da numarali (`KANIT 2:`) satir paydadan dusmez, `bicim` sayilir. K29 ekran testi (47 kontrol) dogrulayicinin olctugu modulun icinden de kosar.
 - K31 satir ortasi, tam genislik, U+FFFD -> `bicim`. K32 toplam 8 MB siniri, icerik okunmadan. K33 ekran testi iki bozuk ekran kopyasinda kirmizi.
 - K30 ayni satira celisen alintilar, iki sirada da 0 eslesme ve `celiski`.
 - E5 `hatali` alani yok ya da liste degil, `toplam` > 40 -> `denetlenmedi`.
+- E6 hicbir durum "doğru", "geçti", "başarılı", "onay" demez. E7 inceleme kartinda (`GEN-R-`) denetim satiri yok.
+- E8-E11 onay penceresi: sonuc yazilir; Kabul'de tam eslesme disinda (kismi, bozuk, yapilamadi) `DİKKAT: kaynak denetimi tam değil.`; Ret'te uyari yok. E12 inceleme kartinda metin yok.
 - E5 `kanit` yok/null/bilinmeyen durum/eslesen>toplam/negatif -> `denetlenmedi`.
-- Her kosul bozuldugunda en az bir test kirilir (mutasyon).
+- Mutasyon: olculen kosul bozmalarinin sonucu REPORT'ta sayiyla yazilir; "her kosul" iddiasi yoktur (`--literal-pathspecs` yakalanmaz).
 - Canli kabul (merge sonrasi, operator onayli, en cok 1 ACU): iki farkli gercek GEN gorevinde alintilar denetlenir; biri yeni Ofis acilisinda tekrarlanir. Canli olcumden once B1/B2 puani YUKSELMEZ.
 
 ## CAPABILITY GAPS

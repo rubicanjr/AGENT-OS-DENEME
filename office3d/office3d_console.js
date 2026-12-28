@@ -425,7 +425,7 @@ const KANIT_DURUM = { kanit_yok: "yapılamadı: sonuçta kaynak satırı yok",
 const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edilmedi", dosya_yok: "dosya yok", satir_yok: "satır yok",
   alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş",
   celiski: "aynı satır için çelişen alıntılar" };
-function kanitLines(k) {
+function kanitSonuc(k) {
   const bad = Array.isArray(k?.hatali) ? k.hatali : [];
   const ok = k?.durum === "denetlendi" && Array.isArray(k.hatali) && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen)
     && k.toplam > 0 && k.toplam <= 40
@@ -433,6 +433,10 @@ function kanitLines(k) {
     && bad.every(h => Number.isInteger(h?.sira) && h.sira >= 1 && h.sira <= k.toplam && Object.hasOwn(KANIT_NEDEN, h.neden));
   const text = ok ? k.eslesen + "/" + k.toplam + " alıntı kaynakla aynı"
     : typeof k?.durum === "string" && Object.hasOwn(KANIT_DURUM, k.durum) ? KANIT_DURUM[k.durum] : "denetlenmedi";
+  return { ok, bad, text, tam: ok && k.eslesen === k.toplam };
+}
+function kanitLines(k) {
+  const { ok, bad, text } = kanitSonuc(k);
   return ["", "Kaynak denetimi  " + text, ...(ok ? bad.map(h => "  " + h.sira + ". KANIT satırı: " + KANIT_NEDEN[h.neden]) : []),
     "Yalnız KANIT satırları denetlenir; alıntının aynı olması sonucun doğru olduğunu göstermez."];
 }
@@ -490,7 +494,9 @@ async function reviewPilot(outcome) {
     summary_sha256: st.summary_sha256, outcome, detail_nonce: st.nonce };
   const ozet = st.summary.length > 900 ? st.summary.slice(0, 900) + "…" : st.summary;
   const ins = inspectState ? "\n\nİnceleme: " + inspectText(inspectState) : "";
-  if (!window.confirm("Özet:\n" + ozet + ins + "\n\nKarar: " + outcome.toUpperCase() + " — devam?")) return;
+  const kan = st.task.startsWith("GEN-R-") ? null : kanitSonuc(st.kanit);
+  const kaynak = kan ? "\n\nKaynak denetimi: " + kan.text + (outcome === "accepted" && !kan.tam ? "\nDİKKAT: kaynak denetimi tam değil." : "") : "";
+  if (!window.confirm("Özet:\n" + ozet + ins + kaynak + "\n\nKarar: " + outcome.toUpperCase() + " — devam?")) return;
   const valid = () => current(version) && reviewState === st && pilotTask === st.task;
   try {
     let r = await call("/intent", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },

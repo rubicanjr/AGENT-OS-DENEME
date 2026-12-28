@@ -62,5 +62,23 @@ const kotu = [undefined, null, {}, [], "denetlendi", { durum: "bilinmeyen" }, { 
 for (const [i, k] of kotu.entries()) await bak("E5." + (i + 1) + " bozuk alan basari gibi gorunmez", k, "denetlenmedi");
 check("E6 hicbir durum dogru/gecti/basarili/onay demez", hepsi.every(e => !/(^|[^\p{L}])(doğru|geçti|başarılı|onay)([^\p{L}]|$)/iu.test([e.durum, ...e.blok].join("\n"))));
 check("E7 inceleme kartinda denetim satiri yok", (await ac(D(1, 1), "GEN-R-01")).i === -1);
+const sor = async (k, i, id) => {
+  const sorular = [];
+  await ac(k, id);
+  window.confirm = m => { sorular.push(m); return false; };
+  ui.pilot.children[i].listeners.click(); await flush();
+  return sorular.length === 1 ? sorular[0] : "";
+};
+const UYARI = "DİKKAT: kaynak denetimi tam değil.", KISMI = D(2, 1, [{ sira: 2, neden: "alinti_farkli" }]);
+let m = await sor(D(2, 2), 0);
+check("E8 tam eslesmede onay penceresi sayiyi yazar, uyari yok", m.includes("Kaynak denetimi: 2/2 alıntı kaynakla aynı") && !m.includes("DİKKAT"));
+m = await sor(KISMI, 0);
+check("E9 kismi eslesmede Kabul penceresi uyarir", m.includes("Kaynak denetimi: 1/2 alıntı kaynakla aynı") && m.includes(UYARI));
+for (const [i, k] of [undefined, D(3, 3, "x"), { durum: "kanit_yok" }, { durum: "okunamadi" }].entries())
+  check("E10." + (i + 1) + " yapilamayan denetimde Kabul penceresi uyarir", (await sor(k, 0)).includes(UYARI));
+m = await sor(KISMI, 1);
+check("E11 Ret penceresi sayiyi yazar, uyari yok", m.includes("Kaynak denetimi: 1/2") && !m.includes("DİKKAT"));
+m = await sor(D(1, 1), 0, "GEN-R-02");
+check("E12 inceleme kartinda denetim metni yok", m.includes("Karar: ACCEPTED") && !m.includes("Kaynak denetimi"));
 console.log(`d285 ${failed ? "FAIL" : "PASS"} ${passed}/${passed + failed}`);
 if (failed) process.exit(1);

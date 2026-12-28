@@ -298,7 +298,7 @@ class DetayTests(genel.GenelSeritTests):
         r = subprocess.run([node, str(ROOT / "scripts" / "office3d_d285_test.mjs")], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         cikti = r.stdout.decode("utf8", "replace")
         sayim = re.search(r"^d285 PASS (\d+)/(\d+)\s*$", cikti, re.M)
-        self.assertTrue(r.returncode == 0 and sayim and sayim[1] == sayim[2] and int(sayim[1]) >= 39, cikti[-500:])
+        self.assertTrue(r.returncode == 0 and sayim and sayim[1] == sayim[2] and int(sayim[1]) >= 47, cikti[-500:])
 
     def test_k33_ekran_testi_bozuk_kodu_yakalar(self):
         kopya = Path(tempfile.mkdtemp(prefix="_kanit_ekran_", dir=ROOT))
