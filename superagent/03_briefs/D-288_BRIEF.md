@@ -13,13 +13,13 @@ ARCHITECT + BUILDER: Devin. Bagimsiz inceleme: `review` workflow'u. Merge: opera
 - Gizli deger, e-posta, telefon: maskelenmez, RET. Sure zorunlu, en cok 90 gun.
 - Geri cagirma: ayni proje, etkin, suresi dolmamis, her satir esigi gecer; yoksa bos.
 - DB yolu acik ve mutlak; link RET; sema surumu farkliysa acilmaz; kilitte 1 sn.
-- `ci_regression.txt`: `ders_deposu 33`.
+- `ci_regression.txt`: `ders_deposu 34`.
 
 ## KAPSAM DISI
 Ofis istemine baglama, istek butcesi, bozuk DB'de derssiz devam (ikinci dilim, D-285'ten sonra). Vektor arama, LLM ozeti.
 
 ## KABUL
-`ders_deposu.py --self-test` exit 0 (Linux 34 `[OK]`; sembolik link acilamayan Windows'ta 33 ve bir `NOT_RUN`); ubuntu ve windows yesil.
+`ders_deposu.py --self-test` exit 0 (Linux 35 `[OK]`; sembolik link acilamayan Windows'ta 34 ve bir `NOT_RUN`); ubuntu ve windows yesil.
 
 ## RISKLER VE SINIRLAR
 - DB dosyasina dogrudan yazabilen kullaniciya karsi koruma yok. Kart ve denetim sozluktur; cagiran sahte sozluk verebilir, gercek kaynaga baglama ikinci dilimde.
