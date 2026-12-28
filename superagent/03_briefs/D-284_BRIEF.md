@@ -32,7 +32,7 @@ Allowlist `unfrozen` disindaki her sey. Ozellikle `REVIEWER_REGISTRY.json`, `ROL
 - `promote` uygulama kimligi istemez; o sart 6. PR'a birakildi, yoksa ofis guncelleme alamaz.
 - Yeni `ci_gate.py` kurallari ancak merge'den sonra etkilidir: kapi master'daki surumu kosar.
 - Acilis sorusu yalniz bilgisayara kurulumu korur; merge anindaki sahte yesil ve inceleme kokeni surer. Operator kotu degisikligi hem merge eder hem `E` derse kurulur. Yerelde zaten calisan kotu surec ya da sozde-konsol soruyu yanitlayabilir; elle `git pull` sorulmaz.
-- Soruyu getiren surumun KENDISI eski kodla, sormadan kurulur; sonrakiler sorulur. `--geri` ile D-284 oncesine donulurse o surumun sormayan kodu kosar.
+- Soruyu getiren surumun KENDISI eski kodla, sormadan kurulur; sonrakiler sorulur. GECIS SARTI: merge'den ONCE her kurulumda `agentos.guncelleme off` dogrulanir; ilk gecis elle, operatorun okudugu tam SHA ile yapilir (REPORT "Ilk gecis"). `--geri` ile D-284 oncesine donulurse o surumun sormayan kodu kosar.
 - Son denetim ile `merge` arasinda milisaniyelik pencere kalir; `merge` yalniz ekrandaki SHA'yi alir.
 - Pencere gorunurlugu olculmez: Windows Terminal'de `GetConsoleWindow` gizli pencere dondurur, olcum mesru soruyu engellerdi. Kisayol gorunur `powershell.exe -File` acar (`ofis_bootstrap.ps1:60-62`); gorunmese de 60 sn sonra ofis acilir.
 - Gercek PowerShell 5.1 konsolu, Ctrl+C ve fareyle metin secimi OLCULMEDI (UNVERIFIED).
@@ -64,6 +64,7 @@ Satir limitleri allowlist'te.
 - P6 `gh api` hatasi ya da bozuk yanit -> yazilmaz.
 - P7 dogrudan push, birden cok merge edilmis PR ya da ayni head'i tasiyan ikinci PR -> yazilmaz. P8 yazma hatasi -> is kirmizi.
 - P9 `.github` agaci degismis ya da okunamiyor; P10 `$SHA` iki ebeveynli merge commit'i degil ya da ikinci ebeveyn PR head'i degil; P11 yanit 100 satira dolu -> yazilmaz.
+- P12 PR'in `merge_commit_sha` degeri `$SHA` degil -> yazilmaz. K2 `verify.yml`'in betik disi yetki yuzeyi (tetik, is listesi, izin, token, sabit action, olcum satirlari) beklenenle ayni; 20 bozma yakalanir.
 - K1 `ci_gate.py` yalniz head'de ya da base dalda, ya da `origin/master` ref'i yok -> `gate` FAIL ve head kodu KOSMAZ (isaret dosyasi olusmaz).
 - L1 `limits` yok, `{}`, liste, null -> FAIL. L2 deger 0, negatif, metin, bool -> FAIL. L3 anahtar head'de yok -> FAIL. L4 degisen kod dosyasi limitsiz -> FAIL. L5 silinen kod dosyasi limitsiz -> PASS. L6 gecerli -> PASS. L7 cift anahtar -> FAIL. L8 degisen `.md` limitsiz -> PASS (belgelenmis istisna).
 - O1-O6, O8-O12 acilis sorusu: `E`/`e` disinda her yanit, konsolsuz giris ve sure dolmasi kurmaz; reddeden acilis hicbir ref/dosya degistirmez; soru beklerken degisen depo kurulmaz; uzak ilerlerse yalniz ekrandaki surum kurulur; mevcut ret durumlarinda soru yok; gercek surec ve gercek sozde-konsol (Linux), sahte tus okuma (Windows yolu).

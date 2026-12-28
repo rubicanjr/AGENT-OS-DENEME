@@ -21,8 +21,8 @@
  "unfreeze_scope": {
   ".github/workflows/verify.yml": "gate adiminin okudugu kapi kodu kaynagi; promote isinin kanit okumasi ve izni (checks -> actions: read); ust aciklama.",
   "scripts/ci_gate.py": "limit_ihlalleri, tek_anahtar, evaluate icindeki tek kontrol; self-test fiksturlerine limits ve L1-L8. Mevcut beklentiler degismez.",
-  "tools/test_promote.py": "Yeni cevrimdisi testler P1-P11, K1.",
-  "scripts/ci_regression.txt": "Yalniz tek satir: test_promote 12.",
+  "tools/test_promote.py": "Yeni cevrimdisi testler P1-P12, K1-K2.",
+  "scripts/ci_regression.txt": "Yalniz tek satir: test_promote 14.",
   "scripts/ci_protected_paths.txt": "Yalniz yeni test dosyasi; silme yok.",
   "scripts/office_verifier_d284.ps1": "D-139 sablonu, yalniz karar kimligi.",
   "superagent/03_briefs/D-284_BRIEF.md": "Karar ve tasarim.",
@@ -39,7 +39,7 @@
  "limits": {
   ".github/workflows/verify.yml": 122,
   "scripts/ci_gate.py": 1080,
-  "tools/test_promote.py": 210,
+  "tools/test_promote.py": 250,
   "scripts/ci_regression.txt": 45,
   "scripts/ci_protected_paths.txt": 60,
   "scripts/office_verifier_d284.ps1": 135,

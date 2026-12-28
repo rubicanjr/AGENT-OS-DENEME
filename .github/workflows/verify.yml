@@ -89,7 +89,7 @@ jobs:
           set -eu
           # Hata/bos deger = terfi YOK (fail-closed): her kosul "saglanmiyorsa cik" bicimindedir.
           dur() { echo "stable ILERLETILMEDI: $1"; exit 1; }
-          H=$(gh api "repos/$REPO/commits/$SHA/pulls?per_page=100" --jq 'if length > 99 then "" else . end | [.[] | select(.merged_at != null and .base.ref == "master")] | if length == 1 then .[0].head.sha else "" end') || dur "PR listesi okunamadi"
+          H=$(gh api "repos/$REPO/commits/$SHA/pulls?per_page=100" --jq "if length > 99 then \"\" else . end | [.[] | select(.merged_at != null and .base.ref == \"master\")] | if length == 1 and .[0].merge_commit_sha == \"$SHA\" then .[0].head.sha else \"\" end") || dur "PR listesi okunamadi"
           printf '%s' "$H" | grep -Eqx '[0-9a-f]{40}' || dur "$SHA master'a merge edilmis TEK bir PR'a ait degil (dogrudan push ya da belirsiz)"
           # Check adi kanit degildir (baska workflow ayni adi uretebilir): sonuc, bu head'in EN YENI verify.yml PR kosusundan okunur.
           # Ayni head birden cok PR'da ise kosunun hangi PR'a ait oldugu belirsizdir -> terfi YOK.

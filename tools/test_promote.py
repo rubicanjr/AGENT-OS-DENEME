@@ -20,7 +20,7 @@ gh() {
     */commits/$SHA) f=commit ;; */git/trees/$SHA:.github) f=agac_yeni ;; */git/trees/*:.github) f=agac_eski ;;
     */git/ref/heads/stable) [ -e stable ]; return ;; *) return 9 ;; esac
   [ -e "$f" ] || return 1
-  jq -r "$q" < "$f" | tr -d '\r'
+  (set -o pipefail; jq -r "$q" < "$f" | tr -d '\r')
 }
 '''
 
@@ -33,14 +33,42 @@ def betik(is_adi):
     return "".join(s[10:] if s.strip() else "\n" for s in govde[1].splitlines(True))
 
 
+IZIN = {"ubuntu": None, "windows": None, "gate": None,
+        "promote": ["contents: write", "pull-requests: read", "actions: read"]}
+UST = "on:\n  pull_request:\n  push:\n    branches: [master]\npermissions:\n  contents: read\n  actions: read\nconcurrency:\n"
+
+
+def sozlesme(metin):
+    """verify.yml'in betik disindaki yetki yuzeyi; [] = beklenen. Kacamak yazim da ihlaldir (tam satir karsilastirma)."""
+    kotu = [] if metin.count(UST) == 1 and len(re.findall(r"(?m)^\s*permissions\s*:", metin)) == 2 else ["tetik ya da izin"]
+    ust, _, alt = metin.partition("\njobs:\n")
+    parca = re.split(r"(?m)^  (\S.*):[ \t]*$", alt)
+    isler_ = dict(zip(parca[1::2], parca[2::2]))
+    if list(isler_) != ["ubuntu", "windows", "gate", "promote"] or len(parca) != 9 or parca[0].strip(): return kotu + ["is listesi"]
+    if re.search(r"GH_TOKEN|github\.token|secrets", "\n".join(x for x in ust.splitlines() if x[:1] != "#")): kotu.append("ust duzey token")
+    for ad, g in isler_.items():
+        m = re.search(r"(?m)^    permissions:\n((?:      .*\n)+)", g)
+        if (m and [x.strip() for x in m[1].splitlines()]) != IZIN[ad]: kotu.append(ad + ": izin")
+        if re.search(r"secrets|continue-on-error|^    (?:env|uses|environment|container|services|defaults):", g, re.M): kotu.append(ad + ": yasak alan")
+        if len(re.findall(r"github\.token|GH_TOKEN: ", g)) != (2 if ad in ("gate", "promote") else 0): kotu.append(ad + ": token")
+        if any(not re.fullmatch(r"actions/checkout@[0-9a-f]{40} # v\S+", u) for u in re.findall(r"uses: *(.*)", g)): kotu.append(ad + ": sabit olmayan action")
+        if g.count("uses:") != (0 if ad == "promote" else 1) or g.count("persist-credentials: false") != g.count("uses:"): kotu.append(ad + ": checkout")
+        if len(re.findall(r"(?m)^\s*(?:- )?run:", g)) != (2 if ad in ("ubuntu", "windows") else 1): kotu.append(ad + ": adim sayisi")
+    for ad, satir in (("ubuntu", "        run: bash scripts/ci_verify.sh\n"), ("gate", "    if: github.event_name == 'pull_request'\n"),
+                      ("windows", "-File scripts\\ci_verify.ps1; exit $LASTEXITCODE\n"),
+                      ("promote", "    if: github.event_name == 'push' && github.ref == 'refs/heads/master'\n    needs: [ubuntu, windows]\n")):
+        if isler_[ad].count(satir) != 1: kotu.append(ad + ": kosul ya da olcum satiri")
+    return kotu
+
+
 def bash_yolu():
     if os.name != "nt": return shutil.which("bash")
     git = Path(shutil.which("git")).resolve()  # System32\bash.exe WSL'dir; Git'in kendi bash'i kullanilir
     return next((str(k / "bin" / "bash.exe") for k in git.parents if (k / "bin" / "bash.exe").is_file()), None)
 
 
-def pr(head=H, merged="2026-01-01T00:00:00Z", base="master"):
-    return {"merged_at": merged, "base": {"ref": base}, "head": {"sha": head}}
+def pr(head=H, merged="2026-01-01T00:00:00Z", base="master", birlesen=SHA):
+    return {"merged_at": merged, "base": {"ref": base}, "head": {"sha": head}, "merge_commit_sha": birlesen}
 
 
 def kosu(no, durum="completed", **ek):
@@ -145,6 +173,30 @@ class PromoteTests(unittest.TestCase):
         self.red(kosu={"workflow_runs": [kosu(7)] + [kosu(1)] * 99})
         cok = isler(); cok["jobs"] += [{"name": "baska", "conclusion": "success", "head_sha": H}] * 97
         self.red(is_7=cok)
+
+    def test_p12_pr_baska_commit_ile_birlesmis(self):
+        for b in (X, None, "", SHA[:-1]):
+            self.red(sha_pr=[pr(birlesen=b)])
+
+    def test_k2_yetki_yuzeyi(self):
+        asil = (ROOT / WF).read_text(encoding="utf-8")
+        self.assertEqual(sozlesme(asil), [])
+        for eski, yeni in (
+                ("  contents: read\n", "  contents: write\n"), ("  pull_request:\n", "  pull_request_target:\n"),
+                ("  pull_request:\n", "  pull_request:\n  workflow_dispatch:\n"), ("    branches: [master]\n", ""),
+                ("  ubuntu:\n", "  ubuntu:\n    permissions:\n      contents: write\n"), ("  ubuntu:\n", "  ubuntu:\n    permissions: write-all\n"),
+                ("      actions: read\n    steps", "      actions: write\n    steps"), ("  gate:\n", "  gate:\n    continue-on-error: true\n"),
+                ("  gate:\n    if: github.event_name == 'pull_request'\n", "  gate:\n    if: always()\n"),
+                ("    needs: [ubuntu, windows]\n", ""), ("&& github.ref == 'refs/heads/master'", ""),
+                ("        run: bash scripts/ci_verify.sh\n", "        run: bash scripts/ci_verify.sh || true\n"),
+                ("        run: bash scripts/ci_verify.sh\n", "        run: bash scripts/ci_verify.sh\n      - run: echo ek\n"),
+                ("        run: bash scripts/ci_verify.sh\n", "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: bash scripts/ci_verify.sh\n"),
+                ("ci_verify.ps1; exit $LASTEXITCODE", "ci_verify.ps1; exit 0"), ("persist-credentials: false", "persist-credentials: true"),
+                ("actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8", "actions/checkout@v5"),
+                ("jobs:\n", "jobs:\n  ek:\n    runs-on: ubuntu-24.04\n"), ("  CI_EVENT:", "  GH_TOKEN: ${{ github.token }}\n  CI_EVENT:"),
+                ("          REPO: ", "          K: ${{ secrets.K }}\n          REPO: ")):
+            self.assertIn(eski, asil)
+            self.assertNotEqual(sozlesme(asil.replace(eski, yeni, 1)), [], yeni)
 
     def test_k1_kapi_kodu_yalniz_master(self):
         def git(*a):
