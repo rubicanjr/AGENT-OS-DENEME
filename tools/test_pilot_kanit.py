@@ -1,4 +1,4 @@
-"""D-285 kaynak denetimi testleri (K1-K29). Cevrimdisi: gecici git deposu, saglayici sahte."""
+"""D-285 kaynak denetimi testleri (K1-K30). Cevrimdisi: gecici git deposu, saglayici sahte."""
 import os, re, shutil, subprocess, sys, tempfile, time, unittest
 from hashlib import sha256
 from pathlib import Path
@@ -169,7 +169,7 @@ class KanitTests(unittest.TestCase):
 
     def test_k14_k20_sizinti_yok(self):
         r = self.d(DOGRU, DOGRU.replace("a + b", "SENTINEL"), "KANIT: gizli/SENTINEL.py:1 | yeterince uzun alinti", "KANIT: SENTINEL")
-        self.assertEqual(r["hatali"], [{"sira": 2, "neden": "tekrar"}, {"sira": 3, "neden": "dosya_yok"}, {"sira": 4, "neden": "bicim"}])
+        self.assertEqual(r["hatali"], [{"sira": 1, "neden": "celiski"}, {"sira": 2, "neden": "celiski"}, {"sira": 3, "neden": "dosya_yok"}, {"sira": 4, "neden": "bicim"}])
         self.assertEqual(set(r), {"durum", "toplam", "eslesen", "hatali"})
         for r in (r, self.d(DOGRU, sha="b" * 40)):
             for parca in ("SENTINEL", "x.py", "return", "fatal"):
@@ -178,6 +178,14 @@ class KanitTests(unittest.TestCase):
     def test_k19_tekrar(self):
         r = self.d(DOGRU, "KANIT: tools/x.py:1 | def topla(a, b)", DOGRU, "KANIT: tools/x.py:02 | return a + b  # iki")
         self.assertEqual((r["eslesen"], r["hatali"]), (2, [{"sira": 3, "neden": "tekrar"}, {"sira": 4, "neden": "tekrar"}]))
+
+    def test_k30_celiski_siradan_bagimsiz(self):
+        yanlis = DOGRU.replace("a + b", "a - b")
+        for satirlar in ([DOGRU, yanlis], [yanlis, DOGRU], [DOGRU, yanlis, DOGRU], [yanlis, DOGRU.replace(":2 |", ":02 |")]):
+            r = self.d(*satirlar)
+            self.assertEqual((r["toplam"], r["eslesen"], [h["neden"] for h in r["hatali"]]), (len(satirlar), 0, ["celiski"] * len(satirlar)))
+        r = self.d(yanlis, "KANIT: tools/x.py:1 | def topla(a, b)", DOGRU)
+        self.assertEqual((r["eslesen"], r["hatali"]), (1, [{"sira": 1, "neden": "celiski"}, {"sira": 3, "neden": "celiski"}]))
 
     def test_k17_gecersiz_sha(self):
         with patch.object(kanit.subprocess, "run", side_effect=AssertionError):

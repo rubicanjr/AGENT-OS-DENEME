@@ -112,11 +112,18 @@ def olc(ozet, sha, kok):
     yollar = sorted({o[0] for o in ogeler if isinstance(o, tuple)})
     dosya = girdiler(kok, bitis, sha, yollar) if yollar else {}
     metin = icerik(kok, bitis, sorted({k for k, boyut in dosya.values() if boyut <= AZAMI_BAYT}))
-    hatali, gorulen = [], set()
-    for sira, oge in enumerate(ogeler, 1):
-        neden = oge
+    nedenler = [karsilastir(o, dosya, metin) if isinstance(o, tuple) else o for o in ogeler]
+    yerler = {}
+    for oge, neden in zip(ogeler, nedenler):
         if isinstance(oge, tuple):
-            neden = "tekrar" if oge[:2] in gorulen else karsilastir(oge, dosya, metin)
+            yerler.setdefault(oge[:2], set()).add(neden is None)
+    hatali, gorulen = [], set()
+    for sira, (oge, neden) in enumerate(zip(ogeler, nedenler), 1):
+        if isinstance(oge, tuple):
+            if len(yerler[oge[:2]]) == 2:  # ayni satira biri dogru biri yanlis alinti: sonuc siraya bagli olmasin, hicbiri sayilmaz
+                neden = "celiski"
+            elif oge[:2] in gorulen:
+                neden = "tekrar"
             gorulen.add(oge[:2])
         if neden:
             hatali.append({"sira": sira, "neden": neden})

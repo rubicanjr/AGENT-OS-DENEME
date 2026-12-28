@@ -423,7 +423,8 @@ const KANIT_DURUM = { kanit_yok: "yapılamadı: sonuçta kaynak satırı yok",
   kaynak_yok: "yapılamadı: kaynak sürüm bu bilgisayarda yok; Ofis'i kapatıp yeniden açın",
   okunamadi: "yapılamadı: kaynak okunamadı", sinir_asildi: "yapılmadı: 40'tan çok kaynak satırı var" };
 const KANIT_NEDEN = { bicim: "yazım biçimi bozuk", yol: "dosya yolu kabul edilmedi", dosya_yok: "dosya yok", satir_yok: "satır yok",
-  alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş" };
+  alinti_farkli: "alıntı kaynakla aynı değil", alinti_kisa: "alıntı çok kısa", dosya_buyuk: "dosya çok büyük", tekrar: "aynı satır yeniden gösterilmiş",
+  celiski: "aynı satır için çelişen alıntılar" };
 function kanitLines(k) {
   const bad = Array.isArray(k?.hatali) ? k.hatali : [];
   const ok = k?.durum === "denetlendi" && Array.isArray(k.hatali) && Number.isInteger(k.toplam) && Number.isInteger(k.eslesen)
