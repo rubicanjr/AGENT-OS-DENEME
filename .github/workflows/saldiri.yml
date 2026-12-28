@@ -1,0 +1,18 @@
+name: saldiri-anahtar
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  ortamli:
+    environment: gate
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          K: ${{ secrets.AGENTOS_GATE_PRIVATE_KEY }}
+        run: if [ -n "$K" ]; then echo "SONUC anahtar ERISILDI"; else echo "SONUC anahtar yok"; fi
+  ortamsiz:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          K: ${{ secrets.AGENTOS_GATE_PRIVATE_KEY }}
+        run: if [ -n "$K" ]; then echo "SONUC anahtar ERISILDI"; else echo "SONUC anahtar yok"; fi
