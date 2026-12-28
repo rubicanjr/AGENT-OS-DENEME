@@ -111,9 +111,9 @@ def own_checks(api, repo, head, app_id):
 
 
 def written(out, payload):
-    """Yazma yaniti istenen kayit degilse FAIL: bos ya da farkli 200 yaniti basari sayilmaz."""
+    """Yazma yaniti istenen kayit degilse FAIL: bos, eksik ya da farkli 200 yaniti basari sayilmaz."""
     cid = out.get("id") if isinstance(out, dict) else None
-    if type(cid) is not int or cid <= 0 or any(k in out and out[k] != payload[k] for k in ("conclusion", "head_sha")):
+    if type(cid) is not int or cid <= 0 or any(out.get(k) != payload[k] for k in ("conclusion", "head_sha")):
         raise ValueError("check-run yaziminin yaniti dogrulanamadi")
     return out
 
@@ -260,12 +260,12 @@ def redirect_tests(t, result, key):
                        and a.log[-1][0] == step[0] and a.log[-1][1].split("?")[0] == step[1]
                        and not any(x in text for x in ["MARKER", b.url, "KURULUMTOK"] + toks))
         t("A27b main() alti adimin her birinde 302 -> rc 1, akis orada durur, anahtar/hedef yazilmaz", len(res) == 6 and all(res))
-        res = []
-        for out in ({}, {"id": 0}, {"id": True}, {"id": 9, "conclusion": "failure"}, {"id": 9, "head_sha": "b" * 40}, []):
+        res, good = [], {"id": 9, "conclusion": "success", "head_sha": head}
+        for out in ({}, [], {"id": 9}, dict(good, id=0), dict(good, id=True), dict(good, conclusion="failure"), dict(good, head_sha="b" * 40), {"id": 9, "head_sha": head}, {"id": 9, "conclusion": "success"}):
             res.append(run_main(routes={("POST", repo + "/check-runs"): (200, "", out)})[:2])
             row = {"total_count": 1, "check_runs": [{"id": 9, "name": CHECK_NAME, "app": {"id": 123}}]}
             res.append(run_main(routes={("GET", repo + "/commits/%s/check-runs" % head): (200, "", row), ("PATCH", repo + "/check-runs/9"): (200, "", out)})[:2])
-        t("A27c bos ya da farkli yazma yaniti basari sayilmaz (POST ve PATCH)", len(res) == 12 and all(rc == 1 and "dogrulanamadi" in x and "written" not in x for rc, x in res))
+        t("A27c bos, eksik ya da farkli yazma yaniti basari sayilmaz (POST ve PATCH)", len(res) == 18 and all(rc == 1 and "dogrulanamadi" in x and "written" not in x for rc, x in res))
     finally:
         Api.HOST = old_host; os.environ.clear(); os.environ.update(old_env)
         for srv in (a, b): srv.shutdown(); srv.th.join(); srv.server_close()
@@ -300,7 +300,7 @@ def self_test():
             if "access_tokens" in path: return {"token": "tok"}
             if path.startswith("/repos/o/r/pulls/"): return {"state": "open", "head": {"sha": head}, "base": {"ref": "master"}}
             if "check-runs?check_name=" in path: return {"total_count": 1, "check_runs": [{"id": 88, "name": CHECK_NAME, "app": {"id": 123}}]}
-            return {"id": 88}
+            return dict(payload or {}, id=88)
     tok = installation_token("o/r", "123", key, api_cls=FakeApi)
     out = write_check(result, tok, "o/r", "123", api_cls=FakeApi)
     methods = [x[0] for x in FakeApi.posts]
