@@ -92,6 +92,17 @@ class ReviewError(Exception): pass
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl): return None
 
+class DropAuthRedirect(urllib.request.HTTPRedirectHandler):
+    """Artifact zip'i baska sunucuya (depolama) yonlenir; GitHub token'i oraya gonderilmez."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        a, b = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if a.scheme == "https" and b.scheme != "https": raise ReviewError("yonlendirme https degil")
+        if new is not None and (a.scheme, a.netloc) != (b.scheme, b.netloc): new.remove_header("Authorization")
+        return new
+
+GITHUB_API = "https://api.github.com/"
+
 def run(*args, cwd=None):
     return subprocess.run(list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, cwd=cwd)
 
@@ -107,12 +118,12 @@ def api_json(token, path):
         with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read().decode("utf-8"))
     except Exception as e: raise RuntimeError("github api %s: %s" % (path, type(e).__name__))
 
-def api_bytes(token, path):
-    req = urllib.request.Request("https://api.github.com/" + path, headers={
+def api_bytes(token, path, root=GITHUB_API):
+    req = urllib.request.Request(root + path, headers={
         "Accept": "application/vnd.github+json", "Authorization": "Bearer " + token,
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "agentos-review-runner"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r: return r.read()
+        with urllib.request.build_opener(DropAuthRedirect).open(req, timeout=60) as r: return r.read()
     except Exception as e: raise RuntimeError("github api %s: %s" % (path, type(e).__name__))
 
 def artifacts_by_name(token, repo, name):
@@ -1563,6 +1574,25 @@ def self_test():
     print(("[OK]   " if ok else "[FAIL] ") + "G3 injection taramasi main akisinda UYARI olarak bagli")
     if not ok: failures.append("G3")
 
+    gorulen = {}
+    class HD(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            au = gorulen[self.server.server_port, self.path] = self.headers.get("Authorization")
+            hedef = {"/zip": "http://127.0.0.1:%d/blob" % sD.server_port, "/yerel": "/son"}.get(self.path)
+            self.send_response(302 if hedef else 401 if self.path == "/blob" and au else 200)
+            if hedef: self.send_header("Location", hedef)
+            self.send_header("Content-Length", "0" if hedef else "3"); self.end_headers(); self.wfile.write(b"" if hedef else b"zip")
+    sG, sD = HTTPServer(("127.0.0.1", 0), HD), HTTPServer(("127.0.0.1", 0), HD); pG, pD = sG.server_port, sD.server_port
+    for x in (sG, sD): threading.Thread(target=x.serve_forever, daemon=True).start()
+    try: ok = [api_bytes("TK", y, "http://127.0.0.1:%d/" % pG) for y in ("zip", "yerel")] == [b"zip", b"zip"]
+    except RuntimeError: ok = False
+    ok = ok and gorulen == {(pG, "/zip"): "Bearer TK", (pD, "/blob"): None, (pG, "/yerel"): "Bearer TK", (pG, "/son"): "Bearer TK"}
+    try: DropAuthRedirect().redirect_request(urllib.request.Request("https://api.github.com/x"), None, 302, "", {}, "http://depo.example/x"); ok = False
+    except ReviewError: pass
+    print(("[OK]   " if ok else "[FAIL] ") + "V13c artifact yonlendirmesi baska sunucuya token tasimaz; https dusurulemez")
+    if not ok: failures.append("V13c")
+    for x in (sG, sD): x.shutdown(); x.server_close()
     srvA.shutdown(); srvB.shutdown()
 
     srv.shutdown()
