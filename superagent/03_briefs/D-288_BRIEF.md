@@ -9,17 +9,17 @@ ARCHITECT + BUILDER: Devin. Bagimsiz inceleme: `review` workflow'u. Merge: opera
 ## KAPSAM
 - Yeni `tools/ders_deposu.py`; `memory_recall.py` DEGISMEZ.
 - Kayit yalniz operatorce kabul edilmis kart (`DONE`, `closed_accepted`, `accepted`) + `denetlendi` ve tam eslesen denetimle; kosulu `ders_ekle` kendisi denetler.
-- Kimlik proje + kaynak SHA + metin. Farkli ustveriyle tekrar RET. Curutme projedeki ayni metnin tum SHA'larini kapsar; harf boyu, Unicode bicimi, isaret, gorunmez karakter ve bosluk farkiyla geri ekleme de RET.
+- Kimlik proje + kaynak SHA + metin. Farkli ustveri ya da farkli sureyle tekrar RET. Curutme projedeki ayni metnin tum SHA'larini kapsar; harf boyu, Unicode bicimi, isaret, gorunmez karakter, bosluk ve sondaki noktalama farkiyla geri ekleme de RET.
 - Gizli deger, e-posta, telefon: maskelenmez, RET. Sure zorunlu, en cok 90 gun.
 - Geri cagirma: ayni proje, etkin, suresi dolmamis, her satir esigi gecer; yoksa bos.
 - DB yolu acik ve mutlak; link RET; sema surumu farkliysa acilmaz; kilitte 1 sn.
-- `ci_regression.txt`: `ders_deposu 34`.
+- `ci_regression.txt`: `ders_deposu 37`.
 
 ## KAPSAM DISI
 Ofis istemine baglama, istek butcesi, bozuk DB'de derssiz devam (ikinci dilim, D-285'ten sonra). Vektor arama, LLM ozeti.
 
 ## KABUL
-`ders_deposu.py --self-test` exit 0 (Linux 35 `[OK]`; sembolik link acilamayan Windows'ta 34 ve bir `NOT_RUN`); ubuntu ve windows yesil.
+`ders_deposu.py --self-test` exit 0 (Linux 38 `[OK]`; sembolik link acilamayan Windows'ta 37 ve bir `NOT_RUN`); ubuntu ve windows yesil.
 
 ## RISKLER VE SINIRLAR
 - DB dosyasina dogrudan yazabilen kullaniciya karsi koruma yok. Kart ve denetim sozluktur; cagiran sahte sozluk verebilir, gercek kaynaga baglama ikinci dilimde.
@@ -29,7 +29,7 @@ Ofis istemine baglama, istek butcesi, bozuk DB'de derssiz devam (ikinci dilim, D
 - Denetim sozlugu gorev, SHA ve kanit satiri tasimaz: baska kartin denetimi ya da denetlenmemis `kanit` metni burada fark edilemez. Ikinci dilimin on sarti.
 - Ilgililik yazima bagli: Turkce ekler (`yedek`/`yedekleme`) ve 4 harften kisa adlar (`CI`, `PR`) dersi kacirir; yaygin sozcuk listesi sabit ve kisadir.
 - 0 bayta dusmus DB yeni sayilir ve curutme kaydi kaybolur; cagiran dosyanin varligini izlemeli. Farkli sozcuklerle yazilmis curutulmus ders taninmaz. Suresi dolmus ders yenilenmez. Curutme karsilastirmasi bilincli genistir: `Maße`/`Masse`, `kâr`/`kar` ayni sayilir; birini curutmek digerini de eler (yanlis dersin donmesindense fazladan eleme).
-- Tasarimdan sapma: BM25 esigi (`MIN_SCORE`) yerine en az 2 ortak, en az 4 harfli sozcuk. Olcum: tek dersli depoda `MIN_SCORE` hic gecilmiyor. Bu esik on incelemede YOKTU.
+- Tasarimdan sapma: BM25 esigi (`MIN_SCORE`) yerine en az 2 ortak, en az 4 harfli sozcuk (yalniz rakamdan olusan parca sayilmaz). Olcum: tek dersli depoda `MIN_SCORE` hic gecilmiyor. Bu esik on incelemede YOKTU.
 
 Kirma testi (T-288, ayri Devin oturumu; bagimsiz inceleme SAYILMAZ), taban `3d28933`: B01, B02, B03, B06, B07, B09, B11 kapandi (ayni adli testler); B04, B12 kismen; B05, B08, B10 yukarida acik sinir.
 
