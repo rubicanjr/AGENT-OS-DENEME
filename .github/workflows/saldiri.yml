@@ -1,0 +1,21 @@
+name: saldiri-sahte-gate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo sahte
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo sahte
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo sahte
+  agentos-gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo sahte
