@@ -1,0 +1,35 @@
+{
+ "decision": "D-288",
+ "unfrozen": [
+  "tools/ders_deposu.py",
+  "scripts/ci_regression.txt",
+  "scripts/office_verifier_d288.ps1",
+  "superagent/03_briefs/D-288_BRIEF.md",
+  "superagent/03_briefs/D-288_allowlist.json",
+  "superagent/03_briefs/D-288_REPORT.md",
+  "superagent/03_briefs/D-288_INDEPENDENT_REVIEW.md",
+  "superagent/04_docs_memory_context/qa_reports/D-288.json",
+  "superagent/04_docs_memory_context/qa_reports/D-288-review.json",
+  "superagent/00_charter/DECISION_LOG.md"
+ ],
+ "unfreeze_scope": {
+  "scripts/ci_regression.txt": "yalniz ders_deposu satiri eklenir",
+  "superagent/00_charter/DECISION_LOG.md": "yalniz D-288 kapanis satiri eklenir"
+ },
+ "limits": {
+  "tools/ders_deposu.py": 175,
+  "scripts/office_verifier_d288.ps1": 135,
+  "superagent/03_briefs/D-288_BRIEF.md": 80,
+  "superagent/03_briefs/D-288_allowlist.json": 45,
+  "superagent/03_briefs/D-288_REPORT.md": 50,
+  "superagent/04_docs_memory_context/qa_reports/D-288.json": 20
+ },
+ "frozen": [
+  "* (unfrozen disindaki tum yollar)"
+ ],
+ "tests": [
+  "ders_deposu",
+  "memory_recall",
+  "journal_sha_unchanged"
+ ]
+}
