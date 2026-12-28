@@ -236,7 +236,7 @@ class IncelemeTests(unittest.TestCase):
         review.submit("GEN-01", self.sag)
         self.bitir("GEN-R-01")
         sonra = pilot.detail("GEN-01", self.sag, ci)
-        self.assertEqual(set(once), {"summary", "summary_sha256", "ci", "detail_nonce"})
+        self.assertEqual(set(once), {"summary", "summary_sha256", "ci", "kanit", "detail_nonce"})
         self.assertEqual({k: once[k] for k in once if k != "detail_nonce"}, {k: sonra[k] for k in sonra if k != "detail_nonce"})
         card, target, _ = pilot.lookup("GEN-01")
         govde = dict(target, kind="pilot", mode="review", decision_id="D-209", task_id="GEN-01",

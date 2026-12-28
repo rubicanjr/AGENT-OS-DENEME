@@ -312,7 +312,7 @@ class GenelSeritTests(unittest.TestCase):
         card, target = self.review_kart()
         det = pilot.detail("GEN-01", fetch=lambda session: dict(structured_output={"summary": "42 kontrol"}),
                            ci=lambda sha: {"ubuntu": "success", "windows": "success"})
-        self.assertEqual(set(det), {"summary", "summary_sha256", "ci", "detail_nonce"})
+        self.assertEqual(set(det), {"summary", "summary_sha256", "ci", "kanit", "detail_nonce"})
         govde = self.review_govde(target, card, nonce=det["detail_nonce"])
         self.assertTrue(pilot.close_task_review(govde, False))  # prova: yazma yok
         self.assertNotIn(b"COMMITTER", self.journal_bytes())

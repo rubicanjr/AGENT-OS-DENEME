@@ -13,6 +13,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import d205_evidence as evidence
+import office_pilot_kanit as kanit
 import office_pilot_sync as sync
 import office_stream as stream
 
@@ -506,7 +507,7 @@ def ci_check_runs(sha, openconn=None):
 
 def detail(task, fetch=api, ci=ci_check_runs):
     """D-249 M4: yalniz GEN + operator_review/closed_* karti icin sonuc. Yanit anahtarlari TAM:
-    {summary, summary_sha256, ci, detail_nonce} ya da hata. Saglayici ham cevabi asla donmez (r1 O-3)."""
+    {summary, summary_sha256, ci, kanit, detail_nonce} ya da hata. Saglayici ham cevabi asla donmez (r1 O-3)."""
     card, target, _ = lookup(task)
     require(card and TASK_GEN.fullmatch(card["task_id"]) and target and "summary_sha256" in card)
     require(card["verification"] in ("operator_review", "closed_accepted", "closed_rejected"))
@@ -517,7 +518,7 @@ def detail(task, fetch=api, ci=ci_check_runs):
     if not isinstance(ozet, str) or sha256(ozet.encode("utf8")).hexdigest() != card["summary_sha256"]:
         return {"error": "summary_mismatch"}
     return {"summary": ozet, "summary_sha256": card["summary_sha256"], "ci": ci(card["source_sha"]),
-            "detail_nonce": issue_nonce(task, target["event_sha256"])}
+            "kanit": kanit.denetle(ozet, card["source_sha"]), "detail_nonce": issue_nonce(task, target["event_sha256"])}
 
 def close_task_review(body, confirmed):
     """D-249 M5: operator kabul/ret — yalniz GEN + WAITING_DECISION/operator_review. Ayri kapali sema (Y-1)."""
@@ -680,6 +681,11 @@ Operator text:
 ---8<---
 {text}
 --->8---
+In the summary, back every finding taken from the repository with its own line, exactly in this form
+(no bullet, one source line per entry, at least 12 non-space and at most 1000 characters copied
+unchanged, at most 40 entries):
+KANIT: <repo-relative path>:<line number> | <text copied from that line>
+Do not invent evidence; say so plainly when a finding has no source line.
 Return summary (short result report for the operator), files_changed (count of repo files you
 modified — the operator declared this read-only; if you changed none, return 0) and head_sha
 (the exact output of `git rev-parse HEAD` inside the clone after checkout — measured, not copied)."""
